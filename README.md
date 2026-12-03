@@ -25,3 +25,4 @@ Plain Lean 4 (tested on 4.36.0), no Mathlib. Run each from its own folder.
 | File | What it is | Run | Prints |
 |---|---|---|---|
 | Part1.lean | Count tree squares by pairing trees within a row. Proved: the result lists every square exactly once (general theorem, any map), and that count is unique. | `lean --run Part1.lean` | 281 |
+| Part2.lean | Squares at any rotation. Each square has exactly one corner and side vector with the side pointing down and not left, so every pair of trees is tried once. Proved: the result lists every square exactly once, where a square is a set of 4 trees (order doesn't matter), and that count is unique. | `lean --run Part2.lean` | 944 |
