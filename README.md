@@ -1,28 +1,21 @@
-# Advent of Code Lean proofs
+# Advent of Code 2026 in Lean
 
-Plain Lean 4 (tested on 4.36.0), no Mathlib. Run each from its own folder.
+Each day is one file that computes both answers and proves they are correct against a
+formal spec of the puzzle. Plain Lean 4 (4.36.0), no Mathlib. The goal is the smallest
+total amount of Lean that still compiles, gives the right answers, and is properly formalized.
 
-## day1 (input: 1.txt)
+- `Aoc.lean`: shared library: list lemmas, `CountUpTo` ("the number of X"), and `Grid` (parsing maps).
+- `dayN/Main.lean`: the spec, the algorithm, the proof, and `main`, which prints part 1 and part 2.
 
-| File | What it is | Run | Prints |
-|---|---|---|---|
-| MostCommon.lean | Product of the 3 most common ids. Full guarantee: answer with proof, or proof none exists. | `lean --run MostCommon.lean` | 689672100 |
-| LeastCommon.lean | Same, for the 3 least common ids. | `lean --run LeastCommon.lean` | 157068288 |
-| Top3Induction.lean | Longer version proved by induction (always succeeds given 3 distinct ids). | `lean Top3Induction.lean` | (checks only) |
-| GuessAndCheck.lean | Simplest version: sound only. | `lean GuessAndCheck.lean` | (checks only) |
-| Small.lean | 10-line proof-carrying version: sound only. | `lean Small.lean` | (checks only) |
-| Full.lean | 28-line version with brute-force fallback. | `lean Full.lean` | (checks only) |
+Inputs (`dayN/N.txt`) are not committed; Advent of Code asks people not to share them.
 
-## day2 (input: 2.txt)
+```
+lake build                            # check every proof
+lake env lean --run day3/Main.lean    # print a day's answers (run from the repo root)
+```
 
-| File | What it is | Run | Prints |
-|---|---|---|---|
-| Part1.lean | Robot distance; formula proved equal to the literal walk. | `lean --run Part1.lean` | 3963 |
-| Part2.lean | Elves' greedy rearrangement; proved correct and unique. | `lean --run Part2.lean` | 6427 |
-
-## day3 (input: 3.txt)
-
-| File | What it is | Run | Prints |
-|---|---|---|---|
-| Part1.lean | Count tree squares by pairing trees within a row. Proved: the result lists every square exactly once (general theorem, any map), and that count is unique. | `lean --run Part1.lean` | 281 |
-| Part2.lean | Squares at any rotation. Each square has exactly one corner and side vector with the side pointing down and not left, so every pair of trees is tried once. Proved: the result lists every square exactly once, where a square is a set of 4 trees (order doesn't matter), and that count is unique. | `lean --run Part2.lean` | 944 |
+| Day | Spec | Answers |
+|---|---|---|
+| 1 | The product of 3 different ids that no other id beats on count (most / least common). Returns the answer with a proof, or a proof that none exists. | 689672100, 157068288 |
+| 2 | `Walk` (part 1) and `Greedy` (part 2) say, step by step, how the robot moves. Proved: the formula gives a valid run, and every valid run has the same distance. | 3963, 6427 |
+| 3 | Squares as sets of 4 tree corners, grid-aligned (part 1) or any rotation (part 2). Proved: the answer lists every square exactly once. | 281, 944 |
