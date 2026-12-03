@@ -19,3 +19,9 @@ Plain Lean 4 (tested on 4.36.0), no Mathlib. Run each from its own folder.
 |---|---|---|---|
 | Part1.lean | Robot distance; formula proved equal to the literal walk. | `lean --run Part1.lean` | 3963 |
 | Part2.lean | Elves' greedy rearrangement; proved correct and unique. | `lean --run Part2.lean` | 6427 |
+
+## day3 (input: 3.txt)
+
+| File | What it is | Run | Prints |
+|---|---|---|---|
+| Part1.lean | Count tree squares by pairing trees within a row. Proved: the result lists every square exactly once (general theorem, any map), and that count is unique. | `lean --run Part1.lean` | 281 |
