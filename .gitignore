@@ -1,0 +1,3 @@
+# Puzzle inputs are not redistributed (AoC policy)
+*.txt
+.lake/
