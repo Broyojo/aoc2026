@@ -10,6 +10,9 @@ abbrev Prints (w s : Array Char) : Prop :=
 def IsMin (s : Array Char) (k : Nat) : Prop :=
   (∃ w, w.size = k ∧ Prints w s) ∧ ∀ w, Prints w s → k ≤ w.size
 
+theorem IsMin.unique {s k k'} (h : IsMin s k) (h' : IsMin s k') : k = k' := by
+  obtain ⟨⟨w, rfl, hw⟩, m⟩ := h; obtain ⟨⟨w', rfl, hw'⟩, m'⟩ := h'; exact Nat.le_antisymm (m w' hw') (m' w hw)
+
 /-- Positions that agree mod `p` never hold two different known colours. -/
 def Consistent (s : Array Char) (p : Nat) : Prop :=
   ∀ i < s.size, ∀ j < s.size, i % p = j % p →
@@ -40,11 +43,8 @@ theorem prints_cand {s p} (hp : 0 < p) (hc : Consistent s p) : Prints (cand s p)
     obtain ⟨j, hj, rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some hF)
     obtain ⟨m, -, rfl⟩ := List.mem_range'.1 hj
     simp only [decide_eq_true_eq] at hy
-    have hjs : i % p + p * m < s.size := Nat.lt_of_not_le fun h => hy (by simp [Nat.not_lt.2 h])
-    rcases hc i hi _ hjs (by simp [Nat.add_mul_mod_self_left]) with h | h | h
-    · exact absurd h hq
-    · exact absurd h hy
-    · exact h
+    have := hc i hi (i % p + p * m)
+    by_cases hjs : i % p + p * m < s.size <;> simp_all [Nat.add_mul_mod_self_left]
 
 /-- Check `Prints` with `w` computed once (not once per position). -/
 def works (w s : Array Char) : Bool := decide (Prints w s)

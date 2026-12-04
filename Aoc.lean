@@ -43,6 +43,54 @@ theorem CountUpTo.of_canon {α β} {R : α → α → Prop} {P : α → Prop}
   · exact List.pairwise_map.2 (hD.imp_of_mem fun hd hd' hne h => hne (inj _ hd _ hd' h))
 
 
+/-- In a list with no two related entries, erasing `y` leaves only things not related to `y`. -/
+theorem not_rel_of_mem_erase {α} [DecidableEq α] {R : α → α → Prop} (symm : ∀ {a b}, R a b → R b a) :
+    ∀ {l : List α} {y u : α}, l.Pairwise (fun a b => ¬ R a b) → y ∈ l → u ∈ l.erase y → ¬ R y u
+  | z :: zs, y, u, hp, hy, hu => by
+    rw [List.pairwise_cons] at hp
+    by_cases e : z = y
+    · subst e; rw [List.erase_cons_head] at hu; exact hp.1 u hu
+    · rw [List.erase_cons_tail (by simpa using e)] at hu
+      have hy' : y ∈ zs := by simpa [Ne.symm e] using hy
+      rcases List.mem_cons.1 hu with rfl | hu
+      · exact fun h => hp.1 y hy' (symm h)
+      · exact not_rel_of_mem_erase symm hp.2 hy' hu
+
+/-- Two lists that each name every class of an equivalence relation exactly once have the same length. -/
+theorem length_eq_of_classes {α} [DecidableEq α] {R : α → α → Prop} (hR : Equivalence R) :
+    ∀ {L₁ L₂ : List α}, L₁.Pairwise (fun a b => ¬ R a b) → L₂.Pairwise (fun a b => ¬ R a b) →
+      (∀ x ∈ L₁, ∃ y ∈ L₂, R x y) → (∀ y ∈ L₂, ∃ x ∈ L₁, R x y) → L₁.length = L₂.length
+  | [], L₂, _, _, _, h₂ => by
+    cases L₂ with
+    | nil => rfl
+    | cons y _ => obtain ⟨_, hx, _⟩ := h₂ y (by simp); cases hx
+  | x :: xs, L₂, p₁, p₂, h₁, h₂ => by
+    obtain ⟨y, hy, hxy⟩ := h₁ x (by simp)
+    rw [List.pairwise_cons] at p₁
+    have := length_eq_of_classes hR (L₁ := xs) (L₂ := L₂.erase y) p₁.2 (p₂.sublist List.erase_sublist)
+      (fun z hz => by
+        obtain ⟨u, hu, hzu⟩ := h₁ z (by simp [hz])
+        by_cases e : u = y
+        · subst e; exact absurd (hR.trans hxy (hR.symm hzu)) (p₁.1 z hz)
+        · exact ⟨u, (List.mem_erase_of_ne e).2 hu, hzu⟩)
+      (fun u hu => by
+        obtain ⟨z, hz, hzu⟩ := h₂ u (List.mem_of_mem_erase hu)
+        rcases List.mem_cons.1 hz with rfl | hz
+        · exact absurd (hR.trans (hR.symm hxy) hzu) (not_rel_of_mem_erase hR.symm p₂ hy hu)
+        · exact ⟨z, hz, hzu⟩)
+    rw [List.length_cons, this, List.length_erase_of_mem hy]
+    have : 0 < L₂.length := List.length_pos_of_mem hy
+    omega
+
+/-- The number is well defined: any two counts agree. -/
+theorem CountUpTo.unique {α} {R : α → α → Prop} (hR : Equivalence R) {P : α → Prop} {n m : Nat}
+    (h₁ : CountUpTo R P n) (h₂ : CountUpTo R P m) : n = m := by
+  classical
+  obtain ⟨L₁, i₁, p₁, rfl⟩ := h₁
+  obtain ⟨L₂, i₂, p₂, rfl⟩ := h₂
+  exact length_eq_of_classes hR p₁ p₂ (fun x hx => (i₂ x).1 ((i₁ x).2 ⟨x, hx, hR.refl _⟩))
+    fun y hy => by obtain ⟨x, hx, h⟩ := (i₁ y).1 ((i₂ y).2 ⟨y, hy, hR.refl _⟩); exact ⟨x, hx, hR.symm h⟩
+
 /-! # Character grids (maps in the puzzle input) -/
 
 /-- A map from the puzzle input: rows of characters. Rows may differ in length. -/

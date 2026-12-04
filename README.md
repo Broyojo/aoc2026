@@ -14,9 +14,25 @@ lake build       # check every proof and compile each day
 lake exe day4    # print a day's answers (run from the repo root)
 ```
 
+## What is proved, and what you trust
+
+For every day, Lean checks (no `sorry`, no `native_decide`, only the axioms `propext`,
+`Classical.choice`, `Quot.sound`):
+
+- **Correct:** each printed answer comes out of a function whose type is the spec, so it cannot be
+  returned without a proof that it meets the spec. This holds for every input, not just ours.
+- **Unique:** the spec allows only one answer (`Ans.unique`, `walk_correct`/`greedy_correct`,
+  `solve_unique`, `IsMin.unique`).
+
+What you still trust:
+
+- **The specs match the puzzle text.** They are written to be short enough to check by eye,
+  including the parsing they start from (`parse`, `Grid.parse`, one number per line).
+- **Lean itself:** the kernel and the compiler that runs `main`.
+
 | Day | Spec | Answers |
 |---|---|---|
-| 1 | The product of 3 different ids that no other id beats on count (most / least common). Returns the answer with a proof, or a proof that none exists. | 689672100, 157068288 |
+| 1 | The product of 3 different ids, each strictly more (part 1) / less (part 2) common than every other id. Returns the answer with a proof, or a proof that none exists (a tie at the cutoff). | 689672100, 157068288 |
 | 2 | `Walk` (part 1) and `Greedy` (part 2) say, step by step, how the robot moves. Proved: the formula gives a valid run, and every valid run has the same distance. | 3963, 6427 |
 | 3 | Squares as sets of 4 tree corners, grid-aligned (part 1) or any rotation (part 2). Proved: the answer lists every square exactly once. | 281, 944 |
 | 4 | `Prints w s`: repeating instructions `w` matches every known colour of barcode `s`. `IsMin s k`: some `w` of length `k` prints `s`, and none is shorter. Sum over lines (part 1); all lines joined into one barcode (part 2). | 7843, 1581 |

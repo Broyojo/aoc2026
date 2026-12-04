@@ -103,6 +103,10 @@ theorem count_correct (axis t) {ts : List Point} (hn : ts.Nodup) (hm : ∀ p, p 
 def solve (axis : Bool) (g : Grid) : {n // CountUpTo List.Perm (IsSquare axis (trees g)) n} :=
   ⟨_, count_correct axis (trees g) (g.nodup_cells _) (g.mem_cells _)⟩
 
+/-- There is only one such number. -/
+theorem solve_unique (axis g n) (h : CountUpTo List.Perm (IsSquare axis (trees g)) n) : n = (solve axis g).val :=
+  CountUpTo.unique ⟨.refl, .symm, .trans⟩ h (solve axis g).2
+
 #guard (solve true (.parse "#.###\n.##.#\n##.##\n.#.#.\n.##.#")).val == 1
 #guard (solve true (.parse "#.#.#\n.....\n#.#.#\n.....\n#.#.#")).val == 5
 #guard (solve true (.parse "#####\n#####\n#####\n#####\n#####")).val == 30

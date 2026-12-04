@@ -1,5 +1,8 @@
 /-! Day 2. Waypoint `p` has colour `p % 6` (0..5 = r o y g b v); the robot starts at 0.
-Spec: `Next`, `Walk`, `Greedy`, and the statements of `walk_correct`, `greedy_correct`. -/
+Spec: `parse`, `Next`, `Walk`, `Greedy`, and the types of `solve1`, `solve2`. -/
+
+/-- The program: each colour letter as its number 0..5 (other characters, like newlines, skipped). -/
+def parse (s : String) : List Nat := s.toList.filterMap fun ch => "roygbv".toList.idxOf? ch
 
 /-- From waypoint `p`, the very next waypoint of colour `c` is `d` steps ahead. -/
 def Next (p c d : Nat) : Prop := 0 < d ∧ (p + d) % 6 = c ∧ ∀ e, 0 < e → e < d → (p + e) % 6 ≠ c
@@ -52,17 +55,7 @@ theorem best_spec (f : Nat → Nat) : ∀ l, l ≠ [] → best f l ∈ l ∧ ∀
   | x :: xs, _ => by
     by_cases e : xs = []
     · subst e; simp [best]
-    · obtain ⟨m, hmax⟩ := best_spec f xs e
-      unfold best
-      by_cases hlt : f (best f xs) < f x
-      · simp only [hlt, or_true, ite_true]; refine ⟨by simp, fun y hy => ?_⟩
-        rcases List.mem_cons.1 hy with rfl | hy
-        · exact Nat.le_refl _
-        · exact Nat.le_trans (hmax y hy) (Nat.le_of_lt hlt)
-      · simp only [e, hlt, or_self, ite_false]; refine ⟨List.mem_cons_of_mem _ m, fun y hy => ?_⟩
-        rcases List.mem_cons.1 hy with rfl | hy
-        · omega
-        · exact hmax y hy
+    · have := best_spec f xs e; unfold best; split <;> grind
 
 def go : Nat → Nat → List Nat → Nat
   | 0, _, _ => 0
@@ -99,8 +92,6 @@ theorem greedy_correct (l : List Nat) (h : ∀ c ∈ l, c < 6) :
     Greedy 0 l (greedy l) ∧ ∀ n, Greedy 0 l n → n = greedy l :=
   have g := go_greedy _ 0 l (Nat.le_refl _) h; ⟨g, fun _ hn => greedy_unique hn g⟩
 
-def parse (s : String) : List Nat := s.toList.filterMap fun ch => "roygbv".toList.idxOf? ch
-
 example : dist 0 (parse "obbvb") = 16 := by decide
 example : dist 0 (parse "roygbv") = 11 := by decide
 example : dist 0 (parse "vbgyor") = 30 := by decide
@@ -110,6 +101,17 @@ example : greedy (parse "vrvbvg") = 33 := by decide
 example : greedy (parse "groovyyoyo") = 55 := by decide
 example : greedy (parse "roygbvroygbvroygbv") = 103 := by decide
 
+theorem parse_lt (s : String) : ∀ c ∈ parse s, c < 6 := fun c hc => by
+  obtain ⟨_, _, h⟩ := List.mem_filterMap.1 hc; simpa using (List.idxOf?_eq_some_iff.1 h).1
+
+/-- The distance the program travels, with the proof (part 1). -/
+def solve1 (s : String) : {n // Walk 0 (parse s) n ∧ ∀ m, Walk 0 (parse s) m → m = n} :=
+  ⟨_, walk_correct 0 _ (parse_lt s)⟩
+
+/-- The distance of the greedy rearrangement (every greedy run gives it), with the proof (part 2). -/
+def solve2 (s : String) : {n // Greedy 0 (parse s) n ∧ ∀ m, Greedy 0 (parse s) m → m = n} :=
+  ⟨_, greedy_correct _ (parse_lt s)⟩
+
 def main : IO Unit := do
-  let l := parse (← IO.FS.readFile "day2/2.txt")
-  IO.println s!"{dist 0 l} {greedy l}"
+  let s ← IO.FS.readFile "day2/2.txt"
+  IO.println s!"{(solve1 s).val} {(solve2 s).val}"
