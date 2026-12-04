@@ -1,5 +1,5 @@
 name = "aoc2026"
-defaultTargets = ["Aoc", "Solutions"]
+defaultTargets = ["Aoc", "Solutions", "day1", "day2", "day3", "day4"]
 
 # Shared definitions and lemmas.
 [[lean_lib]]
@@ -8,4 +8,20 @@ name = "Aoc"
 # Every day's files. `lake build` checks every proof.
 [[lean_lib]]
 name = "Solutions"
-roots = ["day1.Main", "day2.Main", "day3.Main"]
+roots = ["day1.Main", "day2.Main", "day3.Main", "day4.Main"]
+
+[[lean_exe]]
+name = "day1"
+root = "day1.Main"
+
+[[lean_exe]]
+name = "day2"
+root = "day2.Main"
+
+[[lean_exe]]
+name = "day3"
+root = "day3.Main"
+
+[[lean_exe]]
+name = "day4"
+root = "day4.Main"
