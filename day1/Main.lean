@@ -1,5 +1,5 @@
 /-! Day 1: product of the 3 most (part 1) / least (part 2) common ids.
-Spec: `Good`, `Ans`, and the type of `solve` (the answer with a proof, or a proof there is none). -/
+Spec: `parse`, `Good`, `Ans`, and the type of `solve` (the answer with a proof, or a proof there is none). -/
 
 /-- Count `m` is strictly more extreme than count `n` (higher if `most`, lower otherwise). -/
 abbrev Beats (most : Bool) (m n : Nat) : Prop := if most then n < m else m < n
@@ -35,6 +35,8 @@ def answer (most : Bool) (l : List Nat) : Option Nat := match solve most l with 
 #guard answer false [57,57,55,57,76,78,57,45,43,78,43,76,43,78,57,45,57,76,43,43,76] == some 193050
 
 /-- The ids: one number per line. -/
+def parse (s : String) : List Nat := (s.splitOn "\n").filterMap String.toNat?
+
 def main : IO Unit := do
-  let l := (← IO.FS.lines "day1/1.txt").toList.filterMap (·.toNat?)
+  let l := parse (← IO.FS.readFile "day1/1.txt")
   IO.println s!"{(answer true l).elim "no answer" toString} {(answer false l).elim "no answer" toString}"
