@@ -22,7 +22,7 @@ For every day, Lean checks (no `sorry`, no `native_decide`, only the axioms `pro
 - **Correct:** each printed answer comes out of a function whose type is the spec, so it cannot be
   returned without a proof that it meets the spec. This holds for every input, not just ours.
 - **Unique:** the spec allows only one answer (`Ans.unique`, `walk_correct`/`greedy_correct`,
-  `solve_unique`, `IsMin.unique`).
+  `solve_unique`, `IsMin.unique`, `SumOf.unique`).
 
 What you still trust:
 
@@ -36,3 +36,4 @@ What you still trust:
 | 2 | `Walk` (part 1) and `Greedy` (part 2) say, step by step, how the robot moves. Proved: the formula gives a valid run, and every valid run has the same distance. | 3963, 6427 |
 | 3 | Squares as sets of 4 tree corners, grid-aligned (part 1) or any rotation (part 2). Proved: the answer lists every square exactly once. | 281, 944 |
 | 4 | `Prints w s`: repeating instructions `w` matches every known colour of barcode `s`. `IsMin s k`: some `w` of length `k` prints `s`, and none is shorter. Sum over lines (part 1); all lines joined into one barcode (part 2). | 7843, 1581 |
+| 5 | `press`: each button exactly as described, on the decimal digits shown. `Reachable`: shown after at most 3 presses from 0 (part 1); `Reachable4`: after any number of presses, where a press that would exceed 4 digits does nothing (part 2). `SumOf`: the sum of all such numbers, each once. Part 2 is proved by marking reachable numbers and checking the marked set is closed under every button. | 26802, 38501760 |
