@@ -14,6 +14,15 @@ theorem nodup_filterMap_of_inj {α β} {l : List α} {f : α → Option β} (hl 
   List.pairwise_filterMap.2 (hl.imp fun hne _ hb _ hb' e => hne (hi _ _ _ hb (e ▸ hb')))
 
 
+/-- `l` without repeats. -/
+def dedup : List Nat → List Nat
+  | [] => []
+  | x :: xs => if x ∈ dedup xs then dedup xs else x :: dedup xs
+
+theorem dedup_spec : ∀ l : List Nat, (dedup l).Nodup ∧ ∀ x, x ∈ dedup l ↔ x ∈ l
+  | [] => by simp [dedup]
+  | x :: xs => by have := dedup_spec xs; unfold dedup; split <;> grind
+
 /-! # Counting
 
 "How many X are there?": a list `L` names every X once, so the answer is its length.

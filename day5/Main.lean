@@ -1,3 +1,6 @@
+import Aoc
+open Aoc
+
 /-! Day 5: the sum of every number a fancy microwave can show, starting at 0: after at most 3 presses
 (part 1), or after any number with a four-digit screen (part 2).
 Spec: `Button`, `parse`, `press`, `Reachable`, `press4`, `Reachable4`, `SumOf`, and the types of `solve`, `solve2`. -/
@@ -59,14 +62,6 @@ theorem mem_reach (buttons : List Button) : ∀ k v n, n ∈ reach buttons k v �
     · rintro ⟨_ | ⟨b, bs⟩, hl, hbs, rfl⟩
       · exact .inl rfl
       · exact .inr ⟨b, hbs b (by simp), bs, by simp at hl; omega, fun x hx => hbs x (by simp [hx]), rfl⟩
-
-def dedup : List Nat → List Nat
-  | [] => []
-  | x :: xs => if x ∈ dedup xs then dedup xs else x :: dedup xs
-
-theorem dedup_spec : ∀ l : List Nat, (dedup l).Nodup ∧ ∀ x, x ∈ dedup l ↔ x ∈ l
-  | [] => by simp [dedup]
-  | x :: xs => by have := dedup_spec xs; unfold dedup; split <;> grind
 
 /-- The answer, with the proof. -/
 def solve (buttons : List Button) (k : Nat) : {n // SumOf (Reachable buttons k 0) n} :=
