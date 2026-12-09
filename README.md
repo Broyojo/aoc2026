@@ -24,7 +24,7 @@ For every day, Lean checks (no `sorry`, no `native_decide`, only the axioms `pro
 - **Total:** every `solve` always returns: no fuel limits, no fallbacks, no `partial`/`unsafe`.
   (Day 1 can return "no answer" only together with a proof that none exists.)
 - **Unique:** the spec allows only one answer (`Ans.unique`, `walk_correct`/`greedy_correct`,
-  `solve_unique`, `IsMin.unique`, `SumOf.unique`, `IsPassword.unique`; day 6's and day 7's types say every valid answer equals the one returned).
+  `solve_unique`, `IsMin.unique`, `SumOf.unique`, `IsPassword.unique`, `Total.unique`, `Repair.unique`; day 6's and day 7's types say every valid answer equals the one returned).
 
 What you still trust:
 
@@ -42,3 +42,4 @@ What you still trust:
 | 6 | `Placed`: the lights sit one per point of a square grid, wired exactly when one step apart. `IsMiddle`: the light at the centre (part 1). `IsAt`: with lights 1, 2, 3 at the given points (any turn or flip), where light 2026 is (part 2). Proved: every placement agrees on these, so the answer returned is the only one (if the manual describes a grid at all). | 1480, 38,37 |
 | 7 | `Sat`: a placement of every name (rational points, since "exactly halfway" can be a half point) where every instruction holds. `Located t a`: some placement satisfies all instructions, and every one puts `t` at `a`. Solved by Gauss–Jordan elimination, proved complete: the answer comes with its proof, or with a proof that the instructions don't pin `t` to one point. `SHOVEL` (part 1), `X` (part 2). | 14500,16325, 19344,15159 |
 | 8 | `step`/`ext`: the string after each step, copying the `n` letters from the `n`th, reversed, to the end. `IsPassword`: the `len` letters from the start, read once the string is long enough. Part 2 adds 10^14 to the start: each letter is traced back through the step that copied it, without building the string. | vhmwnmfnvhmfctvh, mwnctmhmwnctvhfm |
+| 9 | `Excl`: a shape is ruled out at a tile if it points off the board or into an obstruction, or towards a tile whose remaining shapes all disagree. `Known`: every other shape is ruled out and this one isn't; `Total` sums their print times (part 1). `Valid`: a full repair where neighbours agree on every connection and all traces are connected, so they form one closed loop; `Repair v`: one exists, and every one takes `v` to print (part 2). The search is proved complete, so uniqueness is proved, not assumed. | 7949369805, 8699156735 |
