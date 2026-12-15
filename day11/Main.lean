@@ -1,14 +1,19 @@
 /-! Day 11: a one-register program. Part 1: where is item 2026? Part 2: how many integers does it
-send to 2026? Spec: `Instr`, `step`, `run`, `parse`, `Count`, and the type of `count`. -/
+send to 2026? Spec: `Instr`, `holds`, `Op.apply`, `step`, `run`, `parse`, `Count`, and the type of `count`. -/
 
 inductive Op | add (x : Int) | sub (x : Int)
 inductive Cond | always | lt (y : Int) | gt (y : Int)
 structure Instr where (op : Op) (cond : Cond)
 
-/-- One instruction: `acc + X` or `X - acc`, only when the condition holds. -/
-def step (acc : Int) (i : Instr) : Int :=
-  let ok := match i.cond with | .always => true | .lt y => decide (acc < y) | .gt y => decide (acc > y)
-  if ok then (match i.op with | .add x => acc + x | .sub x => x - acc) else acc
+/-- Whether the condition holds for `acc`. -/
+def holds : Cond → Int → Bool
+  | .always, _ => true | .lt y, acc => decide (acc < y) | .gt y, acc => decide (acc > y)
+
+/-- `acc + X` or `X - acc`. -/
+def Op.apply : Op → Int → Int | .add x, acc => acc + x | .sub x, acc => x - acc
+
+/-- One instruction: the operation, only when the condition holds. -/
+def step (acc : Int) (i : Instr) : Int := if holds i.cond acc then i.op.apply acc else acc
 
 /-- Run the instructions top to bottom. -/
 def run (prog : List Instr) (acc : Int) : Int := prog.foldl step acc
@@ -40,12 +45,6 @@ there. The program only folds and shifts, so few intervals appear. -/
 /-- Integers from `lo` to `hi` (no bound when `none`). -/
 abbrev Iv := Option Int × Option Int
 def inIv (I : Iv) (v : Int) : Bool := I.1.all (· ≤ v) && I.2.all (v ≤ ·)
-
-def holds : Cond → Int → Bool
-  | .always, _ => true | .lt y, a => decide (a < y) | .gt y, a => decide (a > y)
-
-theorem step_eq (a : Int) (i : Instr) : step a i = if holds i.cond a then (match i.op with | .add x => a + x | .sub x => x - a) else a := by
-  unfold step; cases i.cond <;> rfl
 
 /-- The values where the condition holds, and where it doesn't. -/
 def yes : Cond → Iv | .always => (none, none) | .lt y => (none, some (y - 1)) | .gt y => (some (y + 1), none)
@@ -82,14 +81,8 @@ def addTo : List (Iv × Nat) → Iv × Nat → List (Iv × Nat)
   | f :: st, e => if f.1 = e.1 then (f.1, f.2 + e.2) :: st else f :: addTo st e
 
 theorem eval_addTo (v) : ∀ st e, evalS (addTo st e) v = evalS st v + (if inIv e.1 v then e.2 else 0)
-  | [], ((a, b), m) => by
-    unfold addTo; split
-    · rename_i h; cases a <;> cases b <;> simp_all [empty, evalS, inIv]; omega
-    · simp [evalS]
-  | f :: st, e => by
-    unfold addTo; split
-    · rename_i h; simp only [evalS, List.map_cons, List.sum_cons, h]; split <;> omega
-    · have := eval_addTo v st e; simp only [evalS, List.map_cons, List.sum_cons] at *; omega
+  | [], ((a, b), m) => by unfold addTo; split <;> cases a <;> cases b <;> simp_all [empty, evalS, inIv] <;> omega
+  | f :: st, e => by unfold addTo; have := eval_addTo v st e; split <;> simp_all [evalS] <;> split <;> omega
 
 def stepS (i : Instr) (st : List (Iv × Nat)) : List (Iv × Nat) :=
   (st.flatMap fun e => (no i.cond).map (fun J => (meet e.1 J, e.2)) ++ [(img i.op (meet e.1 (yes i.cond)), e.2)]).foldl addTo []
@@ -104,15 +97,10 @@ theorem eval_stepS (i v st) : evalS (stepS i st) v =
   induction st with
   | nil => simp
   | cons e st ih =>
-    simp only [List.flatMap_cons, List.map_append, List.sum_append, ih, List.map_cons, List.sum_cons]
     have hn : ((no i.cond).map (fun J => (meet e.1 J, e.2)) |>.map fun e => if inIv e.1 v then e.2 else 0).sum =
         if holds i.cond v then 0 else if inIv e.1 v then e.2 else 0 := by
-      cases i.cond with
-      | always => simp [no, holds]
-      | lt y | gt y =>
-        simp only [no, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, in_meet, holds]
-        cases inIv e.1 v <;> simp [inIv] <;> split <;> split <;> omega
-    rw [hn, in_img, in_meet, in_yes]
+      cases i.cond <;> simp [no, holds, in_meet] <;> cases inIv e.1 v <;> simp [inIv] <;> split <;> split <;> omega
+    simp only [List.flatMap_cons, List.map_append, List.sum_append, ih, List.map_cons, List.sum_cons, hn, in_img, in_meet, in_yes]
     cases holds i.cond v <;> cases holds i.cond (inv i.op v) <;> cases inIv e.1 v <;> cases inIv e.1 (inv i.op v) <;> simp <;> omega
 
 /-- Inputs reaching `v` after one more instruction: those that reached `v` (if it doesn't fire at
@@ -120,26 +108,13 @@ theorem eval_stepS (i v st) : evalS (stepS i st) v =
 theorem count_step {F : Int → Int} {i : Instr} {st} (h : ∀ v, Count F v (evalS st v)) (v) :
     Count (fun x => step (F x) i) v (evalS (stepS i st) v) := by
   obtain ⟨A, hA, hAm, hAl⟩ := h v; obtain ⟨B, hB, hBm, hBl⟩ := h (inv i.op v)
-  have hop : ∀ a, (match i.op with | .add x => a + x | .sub x => x - a) = v ↔ a = inv i.op v := fun a => by
-    cases i.op <;> simp [inv] <;> omega
-  have mi : ∀ (c : Bool) (L : List Int) x, x ∈ (if c then [] else L) ↔ c = false ∧ x ∈ L := by intro c L; cases c <;> simp
-  have mi' : ∀ (c : Bool) (L : List Int) x, x ∈ (if c then L else []) ↔ c = true ∧ x ∈ L := by intro c L; cases c <;> simp
-  refine ⟨(if holds i.cond v then [] else A) ++ (if holds i.cond (inv i.op v) then B else []), ?_, fun x => ?_, ?_⟩
-  · refine List.nodup_append.2 ⟨by cases holds i.cond v <;> simp [hA], by cases holds i.cond (inv i.op v) <;> simp [hB],
-      fun a ha b hb e => ?_⟩
-    subst e; rw [mi] at ha; rw [mi'] at hb
-    have e2 := (hAm a).1 ha.2 ▸ (hBm a).1 hb.2; have := hb.1; rw [← e2, ha.1] at this; cases this
-  · show _ ↔ step (F x) i = v
-    rw [List.mem_append, mi, mi', hAm, hBm, step_eq]; generalize F x = a
-    cases hh : holds i.cond a
-    · simp only [Bool.false_eq_true, ↓reduceIte]; constructor
-      · rintro (⟨_, e⟩ | ⟨h1, rfl⟩); exact e; rw [hh] at h1; cases h1
-      · rintro rfl; exact .inl ⟨hh, rfl⟩
-    · simp only [↓reduceIte, hop]; constructor
-      · rintro (⟨h1, rfl⟩ | ⟨_, e⟩); rw [hh] at h1; cases h1; exact e
-      · rintro rfl; exact .inr ⟨hh, rfl⟩
-  · rw [eval_stepS, List.length_append]
-    cases holds i.cond v <;> cases holds i.cond (inv i.op v) <;> simp [hAl, hBl]
+  have hop : ∀ a, i.op.apply a = v ↔ a = inv i.op v := fun a => by cases i.op <;> simp [inv, Op.apply] <;> omega
+  rw [eval_stepS]
+  cases h1 : holds i.cond v <;> cases h2 : holds i.cond (inv i.op v)
+  · exact ⟨A, hA, fun x => by grind [step], by simp [hAl]⟩
+  · exact ⟨A ++ B, List.nodup_append.2 ⟨hA, hB, by grind⟩, fun x => by grind [step], by simp [hAl, hBl]⟩
+  · exact ⟨[], by simp, fun x => by grind [step], rfl⟩
+  · exact ⟨B, hB, fun x => by grind [step], by simp [hBl]⟩
 
 theorem count_run : ∀ (prog : List Instr) (F : Int → Int) st, (∀ v, Count F v (evalS st v)) →
     ∀ v, Count (fun x => run prog (F x)) v (evalS (prog.foldl (fun st i => stepS i st) st) v)

@@ -39,12 +39,9 @@ theorem exists_canon (x y a b : Int) (hv : (a, b) ≠ (0, 0)) : ∃ p a' b', 0 <
 
 theorem canon_unique {x y a b x' y' a' b' : Int} (ha : 0 < a) (hb : 0 ≤ b) (ha' : 0 < a') (hb' : 0 ≤ b')
     (h : (corners (x, y) (a, b)).Perm (corners (x', y') (a', b'))) : (x, y) = (x', y') ∧ (a, b) = (a', b') := by
-  have h1 := h.mem_iff.2 (by simp [corners] : (x', y') ∈ _)
-  have h2 := h.mem_iff.1 (by simp [corners] : (x, y) ∈ _)
-  have h3 := h.mem_iff.2 (by simp [corners] : (x' + a', y' + b') ∈ _)
-  have h4 := h.mem_iff.2 (by simp [corners] : (x' - b', y' + a') ∈ _)
-  simp only [corners, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at h1 h2 h3 h4 ⊢
-  omega
+  have := h.mem_iff (a := (x', y')); have := h.mem_iff (a := (x, y))
+  have := h.mem_iff (a := (x' + a', y' + b')); have := h.mem_iff (a := (x' - b', y' + a'))
+  simp [corners] at *; omega
 
 /-! The algorithm: try every pair of trees `p, q` as a corner and the next one round. -/
 
@@ -60,42 +57,25 @@ theorem mem_descs {axis t ts} (hm : ∀ p, p ∈ ts ↔ t p) (x y a b : Int) : (
     Option.some.injEq, Prod.mk.injEq, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
     beq_iff_eq, decide_eq_true_eq, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq, hm]
   constructor
-  · rintro ⟨⟨x, y⟩, hp, ⟨x', y'⟩, hq, ⟨⟨⟨⟨h1, h2⟩, hx⟩, h3⟩, h4⟩, ⟨rfl, rfl⟩, rfl, rfl⟩
-    simp only at *
-    refine ⟨h1, h2, by cases axis <;> simp_all <;> omega, hp, ?_, ?_, h4⟩
-    · rwa [show (x + (x' - x), y + (y' - y)) = (x', y') by simp only [Prod.mk.injEq]; omega]
-    · rwa [show (x + (x' - x) - (y' - y), y + (y' - y) + (x' - x)) = (x' - (y' - y), y' + (x' - x)) by
-        simp only [Prod.mk.injEq]; omega]
-  · rintro ⟨ha, hb, hx, h0, h1, h2, h3⟩
-    refine ⟨(x, y), h0, (x + a, y + b), h1, ?_⟩
-    simp only [show x + a - x = a by omega, show y + b - y = b by omega]
-    exact ⟨⟨⟨⟨⟨ha, hb⟩, by cases axis <;> simp_all⟩, h2⟩, h3⟩, by simp⟩
+  · rintro ⟨⟨x, y⟩, hp, ⟨x', y'⟩, hq, h, ⟨rfl, rfl⟩, rfl, rfl⟩; cases axis <;> grind
+  · exact fun ⟨_, _, _, h0, h1, _⟩ => ⟨(x, y), h0, (x + a, y + b), h1, by cases axis <;> grind⟩
 
 theorem nodup_descs (axis t) {ts : List Point} (hn : ts.Nodup) : (descs axis t ts).Nodup := by
   refine nodup_flatMap_of_key Prod.fst hn (fun p _ => nodup_filterMap_of_inj hn ?_) ?_
-  · intro q q' d hq hq'
-    split at hq <;> split at hq' <;> simp only [Option.some.injEq, reduceCtorEq] at hq hq'
-    subst hq; simp only [Prod.mk.injEq] at hq'; exact Prod.ext (by omega) (by omega)
-  · intro p d hd
-    obtain ⟨q, -, hq⟩ := List.mem_filterMap.1 hd
-    split at hq <;> simp only [Option.some.injEq, reduceCtorEq] at hq
-    subst hq; rfl
+  · intro q q' d hq hq'; split at hq <;> split at hq' <;> grind
+  · intro p d hd; obtain ⟨q, -, hq⟩ := List.mem_filterMap.1 hd; split at hq <;> grind
 
 theorem count_correct (axis t) {ts : List Point} (hn : ts.Nodup) (hm : ∀ p, p ∈ ts ↔ t p) :
     CountUpTo List.Perm (IsSquare axis t) (descs axis t ts).length := by
   refine CountUpTo.of_canon _ (fun d => corners d.1 d.2) (nodup_descs axis t hn) ?_ ?_ ?_ ?_
   · rintro ⟨⟨x, y⟩, ⟨a, b⟩⟩ hd
-    obtain ⟨ha, -, hx, ht⟩ := (mem_descs hm x y a b).1 hd
-    exact ⟨ht, _, a, b, by simp; omega, fun h => .inr (hx h), .refl _⟩
+    obtain ⟨ha, -, hx, ht⟩ := (mem_descs hm x y a b).1 hd; exact ⟨ht, _, a, b, by grind, by grind, .refl _⟩
   · rintro S ⟨ht, ⟨x, y⟩, a, b, hv, hx, hS⟩
     obtain ⟨⟨x', y'⟩, a', b', ha, hb, hr, hp⟩ := exists_canon x y a b hv
-    have hS' := hS.trans hp.symm
-    refine ⟨((x', y'), (a', b')), (mem_descs hm _ _ _ _).2 ⟨ha, hb, ?_, fun q hq => ht q (hS'.mem_iff.2 hq)⟩, hS'⟩
-    intro h; have := hr (hx h); omega
+    exact ⟨((x', y'), (a', b')), (mem_descs hm _ _ _ _).2 ⟨ha, hb, by grind, fun q hq => ht q ((hS.trans hp.symm).mem_iff.2 hq)⟩, hS.trans hp.symm⟩
   · rintro ⟨⟨x, y⟩, ⟨a, b⟩⟩ hd ⟨⟨x', y'⟩, ⟨a', b'⟩⟩ hd' hP
     have h := (mem_descs hm _ _ _ _).1 hd; have h' := (mem_descs hm _ _ _ _).1 hd'
-    obtain ⟨e1, e2⟩ := canon_unique h.1 h.2.1 h'.1 h'.2.1 hP
-    rw [e1, e2]
+    grind [canon_unique h.1 h.2.1 h'.1 h'.2.1 hP]
   · rintro S T hST ⟨ht, p, a, b, hv, hx, hT⟩
     exact ⟨fun q hq => ht q (hST.mem_iff.1 hq), p, a, b, hv, hx, hST.trans hT⟩
 

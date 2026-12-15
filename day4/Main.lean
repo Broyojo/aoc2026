@@ -27,9 +27,7 @@ def cand (s : Array Char) (p : Nat) : Array Char := Array.ofFn fun (r : Fin p) =
 
 theorem prints_cand {s p} (hp : 0 < p) (hc : Consistent s p) : Prints (cand s p) s := by
   refine ⟨by simp [cand]; omega, fun i hi => ?_⟩
-  by_cases hq : s.getD i '?' = '?'
-  · exact .inl hq
-  refine .inr ?_
+  refine Decidable.or_iff_not_imp_left.2 fun hq => ?_
   have hm : s.getD i '?' ∈ (List.range' (i % p) (s.size / p + 1) p).map (s.getD · '?') :=
     List.mem_map.2 ⟨i, List.mem_range'.2 ⟨i / p, by
       have := Nat.div_le_div_right (c := p) (Nat.le_of_lt hi); omega, (Nat.mod_add_div i p).symm⟩, rfl⟩
@@ -42,7 +40,6 @@ theorem prints_cand {s p} (hp : 0 < p) (hc : Consistent s p) : Prints (cand s p)
     have hy := List.find?_some hF
     obtain ⟨j, hj, rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some hF)
     obtain ⟨m, -, rfl⟩ := List.mem_range'.1 hj
-    simp only [decide_eq_true_eq] at hy
     have := hc i hi (i % p + p * m)
     by_cases hjs : i % p + p * m < s.size <;> simp_all [Nat.add_mul_mod_self_left]
 

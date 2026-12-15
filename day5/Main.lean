@@ -34,16 +34,9 @@ def Reachable (buttons : List Button) (k v n : Nat) : Prop :=
 /-- `n` is the sum of all numbers with `P`, each counted once. -/
 def SumOf (P : Nat → Prop) (n : Nat) : Prop := ∃ L : List Nat, L.Nodup ∧ (∀ x, x ∈ L ↔ P x) ∧ L.sum = n
 
-theorem sum_perm {l₁ l₂ : List Nat} (p : l₁.Perm l₂) : l₁.sum = l₂.sum := by
-  induction p with
-  | nil => rfl
-  | cons _ _ ih => simp [ih]
-  | swap => simp; omega
-  | trans _ _ h₁ h₂ => exact h₁.trans h₂
-
 theorem SumOf.unique {P n m} (h : SumOf P n) (h' : SumOf P m) : n = m := by
   obtain ⟨L, d, i, rfl⟩ := h; obtain ⟨L', d', i', rfl⟩ := h'
-  exact sum_perm ((List.perm_ext_iff_of_nodup d d').2 fun x => (i x).trans (i' x).symm)
+  exact ((List.perm_ext_iff_of_nodup d d').2 fun x => (i x).trans (i' x).symm).sum_nat
 
 /-! The algorithm: list every result, then drop repeats. -/
 
@@ -56,12 +49,8 @@ theorem mem_reach (buttons : List Button) : ∀ k v n, n ∈ reach buttons k v �
   | k + 1, v, n => by
     simp only [reach, List.mem_cons, List.mem_flatMap, mem_reach buttons k, Reachable]
     constructor
-    · rintro (rfl | ⟨b, hb, bs, hl, hbs, rfl⟩)
-      · exact ⟨[], by simp, by simp, rfl⟩
-      · exact ⟨b :: bs, by simp; omega, by simp; exact ⟨hb, hbs⟩, rfl⟩
-    · rintro ⟨_ | ⟨b, bs⟩, hl, hbs, rfl⟩
-      · exact .inl rfl
-      · exact .inr ⟨b, hbs b (by simp), bs, by simp at hl; omega, fun x hx => hbs x (by simp [hx]), rfl⟩
+    · rintro (rfl | ⟨b, hb, bs, hl, hbs, rfl⟩) <;> first | exact ⟨b :: bs, by grind⟩ | exact ⟨[], by simp⟩
+    · rintro ⟨_ | ⟨b, bs⟩, hl, hbs, rfl⟩ <;> grind
 
 /-- The answer, with the proof. -/
 def solve (buttons : List Button) (k : Nat) : {n // SumOf (Reachable buttons k 0) n} :=
@@ -76,130 +65,89 @@ def press4 (v : Nat) (b : Button) : Nat := if press v b < 10000 then press v b e
 def Reachable4 (buttons : List Button) (n : Nat) : Prop :=
   ∃ bs : List Button, (∀ b ∈ bs, b ∈ buttons) ∧ bs.foldl press4 0 = n
 
-/-- Every marked number is reachable. -/
-def Sound (buttons : List Button) (s : Array Bool) : Prop := ∀ x, s.getD x false = true → Reachable4 buttons x
-
-/-- Pressing any button on a marked number gives a marked number. -/
-abbrev Closed (buttons : List Button) (s : Array Bool) : Prop :=
-  ∀ x < s.size, s.getD x false = true → ∀ b ∈ buttons, s.getD (press4 x b) false = true
-
 def mark (s : Array Bool) (x : Nat) (b : Button) : Array Bool :=
   if s.getD x false then s.setIfInBounds (press4 x b) true else s
 
-theorem mark_inv {buttons s x b} (hb : b ∈ buttons) (h : Sound buttons s) : Sound buttons (mark s x b) := by
-  intro y hy
-  unfold mark at hy; split at hy
-  · by_cases e : press4 x b = y
-    · obtain ⟨bs, hbs, rfl⟩ := h x ‹_›
-      exact ⟨bs ++ [b], by simp; grind, by simp [← e]⟩
-    · exact h y (by simpa [Array.getElem?_setIfInBounds, e] using hy)
-  · exact h y hy
+theorem lt_of_getD {s : Array Bool} {x} (h : s.getD x false = true) : x < s.size := by
+  unfold Array.getD at h; split at h <;> simp_all
+
+theorem mark_mono {s x b y} (h : s.getD y false = true) : (mark s x b).getD y false = true := by
+  have := lt_of_getD h; unfold mark; split <;> simp_all [Array.getElem_setIfInBounds]
+
+/-- Every number marked in `s` is reachable, there are 10000 cells, and everything marked in `t` stays marked. -/
+def Good (buttons : List Button) (t s : Array Bool) : Prop :=
+  (∀ x, s.getD x false = true → Reachable4 buttons x) ∧ s.size = 10000 ∧ ∀ y, t.getD y false = true → s.getD y false = true
+
+theorem mark_good {buttons t s x b} (hb : b ∈ buttons) (h : Good buttons t s) : Good buttons t (mark s x b) := by
+  refine ⟨fun y hy => ?_, by unfold mark; split <;> simp [h.2.1], fun y hy => mark_mono (h.2.2 y hy)⟩
+  by_cases e : press4 x b = y ∧ s.getD x false
+  · obtain ⟨bs, hbs, rfl⟩ := h.1 x e.2; exact ⟨bs ++ [b], by grind⟩
+  · exact h.1 y (by unfold mark at hy; split at hy <;> simp_all)
 
 theorem foldl_inv {α} {P : Array Bool → Prop} (f : Array Bool → α → Array Bool) :
     ∀ (l : List α) s, (∀ s a, a ∈ l → P s → P (f s a)) → P s → P (l.foldl f s)
   | [], _, _, h => h
   | a :: l, s, hf, h => foldl_inv f l _ (fun s a ha => hf s a (by simp [ha])) (hf s a (by simp) h)
 
-theorem lt_of_getD {s : Array Bool} {x} (h : s.getD x false = true) : x < s.size := by
-  unfold Array.getD at h; split at h <;> simp_all
-
-theorem mark_mono {s x b y} (h : s.getD y false = true) : (mark s x b).getD y false = true := by
-  unfold mark; split
-  · by_cases e : press4 x b = y
-    · subst e; simp [lt_of_getD h]
-    · simp_all
-  · exact h
-
-/-- Marked numbers are reachable, there are 10000 cells, and 0 is marked. -/
-def Good (buttons : List Button) (s : Array Bool) : Prop :=
-  Sound buttons s ∧ s.size = 10000 ∧ s.getD 0 false = true
-
-theorem mark_good {buttons s x b} (hb : b ∈ buttons) (h : Good buttons s) : Good buttons (mark s x b) :=
-  ⟨mark_inv hb h.1, by unfold mark; split <;> simp [h.2.1], mark_mono h.2.2⟩
-
 /-- One pass: for each button, press it on every marked number. -/
 def sweep (buttons : List Button) (s : Array Bool) : Array Bool :=
   buttons.foldl (fun s b => (List.range 10000).foldl (fun s x => mark s x b) s) s
 
-theorem sweep_good {buttons s} (h : Good buttons s) : Good buttons (sweep buttons s) :=
+theorem sweep_good {buttons t s} (h : Good buttons t s) : Good buttons t (sweep buttons s) :=
   foldl_inv _ buttons s (fun _ _ hb h => foldl_inv _ _ _ (fun _ _ _ => mark_good hb) h) h
 
 /-- How many numbers are marked. -/
 def count (s : Array Bool) : Nat := (List.range 10000).countP (s.getD · false)
 
-theorem countP_lt {p q : Nat → Bool} : ∀ {l : List Nat} {y}, (∀ z, p z → q z) → y ∈ l → q y → ¬ p y →
-    l.countP p < l.countP q
-  | z :: l, y, h, hy, hq, hp => by
-    have := List.countP_mono_left (l := l) (fun z _ => h z)
-    have := h z; simp only [List.countP_cons]
-    rcases List.mem_cons.1 hy with rfl | hy
-    · grind
-    · have := countP_lt h hy hq hp; grind
+theorem count_lt {s s' : Array Bool} {y} (h : ∀ z, s.getD z false → s'.getD z false) (hy : y < 10000)
+    (hq : s'.getD y false) (hp : ¬ s.getD y false) : count s < count s' ∧ count s' ≤ 10000 := by
+  have (l : List Nat) : y ∈ l → l.countP (s.getD · false) < l.countP (s'.getD · false) := by
+    induction l with
+    | nil => simp
+    | cons z l ih => have := List.countP_mono_left (l := l) (fun z _ => h z); have := h z; grind
+  exact ⟨this _ (List.mem_range.2 hy), List.length_range (n := 10000) ▸ List.countP_le_length⟩
 
 /-- A marked number and a button whose result is not marked yet, if there is one. -/
 def violation (buttons : List Button) (s : Array Bool) : Option (Nat × Button) :=
-  ((List.range 10000).flatMap fun x => buttons.map (x, ·)).find? fun (x, b) =>
+  ((List.range s.size).flatMap fun x => buttons.map (x, ·)).find? fun (x, b) =>
     s.getD x false && !s.getD (press4 x b) false
 
-theorem press4_lt {x b} (h : x < 10000) : press4 x b < 10000 := by unfold press4; split <;> omega
-
 theorem violation_some {buttons s x b} (hv : violation buttons s = some (x, b)) :
-    x < 10000 ∧ b ∈ buttons ∧ s.getD x false = true ∧ s.getD (press4 x b) false = false := by
+    x < s.size ∧ b ∈ buttons ∧ s.getD x false = true ∧ s.getD (press4 x b) false = false := by
   have h1 := List.find?_some hv; have h2 := List.mem_of_find?_eq_some hv
-  simp only [Bool.and_eq_true, Bool.not_eq_true', List.mem_flatMap, List.mem_range, List.mem_map,
-    Prod.mk.injEq] at h1 h2
-  obtain ⟨x', hx, b', hb, rfl, rfl⟩ := h2
-  exact ⟨hx, hb, h1⟩
+  simp only [Bool.and_eq_true, Bool.not_eq_true', List.mem_flatMap, List.mem_range, List.mem_map, Prod.mk.injEq] at h1 h2
+  obtain ⟨x', hx, b', hb, rfl, rfl⟩ := h2; exact ⟨hx, hb, h1⟩
 
-theorem mark_progress {buttons s x b} (hz : s.size = 10000) (hv : violation buttons s = some (x, b)) :
-    count s < count (mark s x b) := by
+/-- Mark one missing result, then sweep, until none is left; each round marks a new number. -/
+def fix (buttons : List Button) (t s : Array Bool) (h : Good buttons t s) :
+    {s // Good buttons t s ∧ violation buttons s = none} :=
+  match hv : violation buttons s with
+  | none => ⟨s, h, hv⟩
+  | some (x, b) =>
+    have hm := mark_good (x := x) (violation_some hv).2.1 h
+    fix buttons t (sweep buttons (mark s x b)) (sweep_good hm)
+termination_by 10000 - count s
+decreasing_by
   obtain ⟨hx, -, h1, h2⟩ := violation_some hv
-  refine countP_lt (y := press4 x b) (fun z hz => mark_mono hz) (List.mem_range.2 (press4_lt hx)) ?_
-    (by simpa using h2)
-  simp [mark, h1, hz, press4_lt hx]
-
-theorem closed_of_none {buttons s} (hz : s.size = 10000) (hv : violation buttons s = none) : Closed buttons s :=
-  fun x hx hm b hb => by
-    have := List.find?_eq_none.1 hv (x, b) (by simp only [List.mem_flatMap, List.mem_range, List.mem_map]; exact ⟨x, hz ▸ hx, b, hb, rfl⟩)
-    simp_all
-
-theorem count_le (s : Array Bool) : count s ≤ 10000 := by
-  simpa [count] using List.countP_le_length (p := (s.getD · false)) (l := List.range 10000)
-
-/-- Sweep while that marks something new; then mark one missing result at a time until none is left.
-Every round marks a new number, so `fuel` (at least the number still unmarked) never runs out. -/
-def fix (buttons : List Button) : (fuel : Nat) → (s : Array Bool) → Good buttons s → 10000 - count s ≤ fuel →
-    {s // Sound buttons s ∧ Closed buttons s ∧ s.getD 0 false = true}
-  | fuel, s, h, hf => if hc : count s < count (sweep buttons s) then
-      match fuel with
-      | 0 => absurd hf (by have := count_le (sweep buttons s); omega)
-      | f + 1 => fix buttons f (sweep buttons s) (sweep_good h) (by have := count_le (sweep buttons s); omega)
-    else match hv : violation buttons s with
-    | none => ⟨s, h.1, closed_of_none h.2.1 hv, h.2.2⟩
-    | some (x, b) => match fuel with
-      | 0 => absurd hf (by have := mark_progress h.2.1 hv; have := count_le (mark s x b); omega)
-      | f + 1 => fix buttons f (mark s x b) (mark_good (violation_some hv).2.1 h)
-          (by have := mark_progress h.2.1 hv; have := count_le (mark s x b); omega)
-
-theorem closed_foldl {buttons s} (hc : Closed buttons s) :
-    ∀ (bs : List Button) v, (∀ b ∈ bs, b ∈ buttons) → s.getD v false = true → s.getD (bs.foldl press4 v) false = true
-  | [], _, _, h => h
-  | b :: bs, v, hb, h => closed_foldl hc bs _ (fun x hx => hb x (by simp [hx])) (hc v (lt_of_getD h) h b (hb b (by simp)))
-
-def start : Array Bool := (Array.replicate 10000 false).setIfInBounds 0 true
-
-theorem start_good (buttons) : Good buttons start := ⟨fun x h => ⟨[], by simp, by
-  by_cases e : x = 0
-  · simp [e]
-  · simp [start, Array.getElem?_replicate, Ne.symm e] at h; split at h <;> simp at h⟩, by simp [start], by simp [start]⟩
+  have hp : press4 x b < 10000 := by have := h.2.1; unfold press4; split <;> omega
+  have h3 := (sweep_good (t := mark s x b) ⟨hm.1, hm.2.1, fun _ => id⟩).2.2
+  have := count_lt (fun z hz => h3 z (mark_mono hz)) hp (h3 _ (by simp [mark, h1, h.2.1, hp])) (by simp [h2])
+  omega
 
 /-- The answer, with the proof. -/
 def solve2 (buttons : List Button) : {n // SumOf (Reachable4 buttons) n} :=
-  let ⟨s, hi, hc, h0⟩ := fix buttons 10000 start (start_good buttons) (Nat.sub_le _ _)
+  let ⟨s, h, hv⟩ := fix buttons #[true] ((Array.replicate 10000 false).setIfInBounds 0 true)
+    ⟨fun x h => ⟨[], by simp, by
+      simp [Array.getElem?_setIfInBounds, Array.getElem?_replicate] at h ⊢; split at h <;> simp_all; split at h <;> simp_all⟩,
+      by simp, fun y _ => by cases y <;> simp_all⟩
+  have hc (bs : List Button) : ∀ v, (∀ b ∈ bs, b ∈ buttons) → s.getD v false → s.getD (bs.foldl press4 v) false := by
+    induction bs with
+    | nil => exact fun _ _ h => h
+    | cons b bs ih => intro v hb hm; have := List.find?_eq_none.1 hv (v, b); have := lt_of_getD hm; simp_all [violation]
   ⟨_, _, List.nodup_range.filter _, fun x => by
     simp only [List.mem_filter, List.mem_range]
-    exact ⟨fun h => hi x h.2, fun ⟨bs, hb, e⟩ => by
-      have := closed_foldl hc bs 0 hb h0; rw [e] at this; exact ⟨lt_of_getD this, this⟩⟩, rfl⟩
+    exact ⟨fun h' => h.1 x h'.2, fun ⟨bs, hb, e⟩ => by
+      have := hc bs 0 hb (h.2.2 0 rfl); rw [e] at this; exact ⟨h.2.1 ▸ lt_of_getD this, this⟩⟩, rfl⟩
 
 #guard [press 0 (.app 3), press 3 (.app 3), press 123 (.mul 11), press 118 (.div 7), press 101 (.repl 1 8),
   press 0 (.repl 0 8), press 123 .oct, press 173 .oct, press 26 .bksp, press 2 .bksp] == [3, 33, 1353, 16, 808, 8, 173, 255, 2, 0]

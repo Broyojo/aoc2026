@@ -25,8 +25,7 @@ def solve (most : Bool) (l : List Nat) : PSum {n // Ans most l n} (∀ n, ¬ Ans
       if g : Good most l a b c then some (⟨_, a, b, c, g, rfl⟩ : {n // Ans most l n}) else none with
   | some r => .inl r
   | none => .inr fun _ ⟨a, b, c, g@⟨_, _, _, ha, hb, hc, _⟩, _⟩ => by
-      simp only [s, List.findSome?_eq_none_iff, List.mem_mergeSort, dite_eq_right_iff,
-        reduceCtorEq, imp_false] at h
+      simp only [s, List.findSome?_eq_none_iff, List.mem_mergeSort, dite_eq_right_iff, reduceCtorEq] at h
       exact h a ha b hb c hc g
 
 def answer (most : Bool) (l : List Nat) : Option Nat := match solve most l with | .inl r => some r.val | .inr _ => none

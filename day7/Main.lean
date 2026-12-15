@@ -32,6 +32,8 @@ def Located (I : List (String × Rule)) (t : String) (a : Rat × Rat) : Prop :=
 
 abbrev Lin := List (String × Rat)
 
+def scale (k : Rat) (e : Lin) : Lin := e.map fun p => (p.1, k * p.2)
+
 def ev (e : Lin) (g : String → Rat) : Rat := (e.map fun p => p.2 * g p.1).sum
 
 /-- The total coefficient of `v` in `e`. -/
@@ -40,66 +42,43 @@ def coef (e : Lin) (v : String) : Rat := ev e fun n => if n = v then 1 else 0
 def Holds (g : String → Rat) (r : Lin × Rat) : Prop := ev r.1 g = r.2
 def AllHold (S : List (Lin × Rat)) (g : String → Rat) : Prop := ∀ r ∈ S, Holds g r
 
-theorem ev_cons (p : String × Rat) (e g) : ev (p :: e) g = p.2 * g p.1 + ev e g := by simp [ev]
-
-def scale (k : Rat) (e : Lin) : Lin := e.map fun p => (p.1, k * p.2)
-
-theorem ev_scale (k e g) : ev (scale k e) g = k * ev e g := by
-  induction e with
-  | nil => simp [ev, scale]
-  | cons p e ih => simp only [scale, List.map_cons, ev_cons] at *; rw [ih]; grind
-
-theorem ev_append (a b : Lin) (g) : ev (a ++ b) g = ev a g + ev b g := by simp [ev, List.sum_append]
+theorem ev_scale (k e g) : ev (scale k e) g = k * ev e g := by induction e <;> simp_all [ev, scale]; grind
 
 theorem ev_update (e g v x) : ev e (fun n => if n = v then x else g n) = ev e g + coef e v * (x - g v) := by
-  induction e with
-  | nil => simp [ev, coef]
-  | cons p e ih => simp only [coef, ev_cons] at *; rw [ih]; split <;> grind
+  induction e <;> simp_all [ev, coef] <;> split <;> grind
+
+theorem ev_append (a b : Lin) (g) : ev (a ++ b) g = ev a g + ev b g := by simp [ev, List.sum_append]
 
 theorem ev_zero (e : Lin) : ev e (fun _ => 0) = 0 := by induction e <;> simp_all [ev]
 
 theorem ev_split (e v g) : ev e g = coef e v * g v + ev (e.filter fun q => q.1 ≠ v) g := by
-  induction e with
-  | nil => simp [ev, coef]
-  | cons p e ih =>
-    simp only [coef, ev_cons, List.filter_cons] at *; rw [ih]
-    by_cases h : p.1 = v <;> simp [h, ev_cons] <;> grind
+  induction e <;> simp_all [ev, coef, List.filter_cons] <;> split <;> simp_all <;> grind
 
 theorem coef_filter {e : Lin} {v u} (h : u ≠ v) : coef (e.filter fun q => q.1 ≠ v) u = coef e u := by
   rw [coef, coef, ev_split e v]; simp [Ne.symm h]
 
 /-- `ev e` only sees the names whose total coefficient is not zero. -/
-theorem ev_congr (e : Lin) (g g' : String → Rat) (h : ∀ q ∈ e, coef e q.1 = 0 ∨ g q.1 = g' q.1) : ev e g = ev e g' :=
-  match e with
-  | [] => rfl
-  | p :: e => by
-    rw [ev_split _ p.1 g, ev_split _ p.1 g']
-    have ih := ev_congr ((p :: e).filter fun q => q.1 ≠ p.1) g g' fun q hq => by
-      obtain ⟨hq, hne⟩ := List.mem_filter.1 hq; simp only [decide_eq_true_eq] at hne
-      rw [coef_filter hne]; exact h q hq
-    rw [ih]; rcases h p (by simp) with h | h <;> simp [h]
-termination_by e.length
-decreasing_by simp only [List.filter_cons, ne_eq, not_true, decide_false]; simpa using
-  Nat.lt_succ_of_le (List.length_filter_le _ _)
+theorem ev_congr : ∀ (e : Lin) g g', (∀ q ∈ e, coef e q.1 = 0 ∨ g q.1 = g' q.1) → ev e g = ev e g'
+  | [], _, _, _ => rfl
+  | p :: e, g, g', h => by
+    rw [ev_split _ p.1 g, ev_split _ p.1 g', ev_congr (_ :: e |>.filter _) g g' fun q hq => ?_]
+    · rcases h p (by simp) with h | h <;> simp [h]
+    · obtain ⟨hq, hne⟩ := List.mem_filter.1 hq; rw [coef_filter (by simpa using hne)]; exact h q hq
+termination_by e => e.length decreasing_by simp; grind
 
 /-- `e` with each name once and no zero coefficients (keeps rows short). -/
-def norm (e : Lin) : Lin :=
-  match e with
+def norm : Lin → Lin
   | [] => []
   | p :: e => let r := norm (e.filter fun q => q.1 ≠ p.1)
     if coef (p :: e) p.1 = 0 then r else (p.1, coef (p :: e) p.1) :: r
-termination_by e.length
-decreasing_by all_goals (simp only [List.length_unattach]; exact Nat.lt_succ_of_le (Nat.le_trans (List.length_filter_le _ _) (by simp)))
+termination_by e => e.length decreasing_by all_goals simp; grind
 
-theorem ev_norm (e g) : ev (norm e) g = ev e g :=
-  match e with
-  | [] => by simp [norm, ev]
-  | p :: e => by
+theorem ev_norm : ∀ e g, ev (norm e) g = ev e g
+  | [], _ => by simp [norm, ev]
+  | p :: e, g => by
     have ih := ev_norm (e.filter fun q => q.1 ≠ p.1) g
-    rw [norm, ev_split (p :: e) p.1 g]; simp only [List.filter_cons, ne_eq, not_true, decide_false]
-    split <;> simp_all [ev_cons]
-termination_by e.length
-decreasing_by simpa using Nat.lt_succ_of_le (List.length_filter_le _ _)
+    rw [norm, ev_split (p :: e) p.1 g]; split <;> simp_all [ev]
+termination_by e => e.length decreasing_by simp; grind
 
 /-- Subtract the right multiple of `r1` (whose `v`-coefficient is 1) to clear `v` from `r`. -/
 def sub (v : String) (r1 r : Lin × Rat) : Lin × Rat :=
@@ -132,78 +111,53 @@ def elim : List (Lin × Rat) → List Def → Option (List Def)
       elim (S.map (sub v r1)) ((v, r1) :: D.map fun d => (d.1, sub v r1 d.2))
 termination_by S => S.length
 
-theorem elim_spec : ∀ S D, Good D → (∀ r ∈ S, ∀ d ∈ D, coef r.1 d.1 = 0) →
-    (∀ D', elim S D = some D' → Good D' ∧ ∀ g, (AllHold S g ∧ DefsHold D g ↔ DefsHold D' g)) ∧
-    (elim S D = none → ∀ g, ¬(AllHold S g ∧ DefsHold D g))
-  | [], D, hG, _ => by simp [elim, AllHold]; exact hG
+theorem elim_spec : ∀ S D, Good D → (∀ r ∈ S, ∀ d ∈ D, coef r.1 d.1 = 0) → (∀ D', elim S D = some D' → Good D') ∧
+    ∀ g, (AllHold S g ∧ DefsHold D g ↔ ∃ D', elim S D = some D' ∧ DefsHold D' g)
+  | [], D, hG, _ => by simp_all [elim, AllHold]
   | (e, c) :: S, D, hG, hC => by
     rw [elim]; split
-    · rename_i hf
-      have h0 : ∀ g, ev e g = 0 := fun g => (ev_congr e g _ fun q hq => .inl (by
-        simpa using List.find?_eq_none.1 hf q.1 (List.mem_map_of_mem hq))).trans (ev_zero e)
+    · rename_i hf; have h0 : ∀ g, ev e g = 0 := fun g => (ev_congr e g _ fun q hq => .inl (by simp at hf; grind)).trans (ev_zero e)
       have ih := elim_spec S D hG fun r hr => hC r (by simp [hr])
       split
-      · subst_vars; refine ⟨fun D' h => ⟨(ih.1 D' h).1, fun g => ?_⟩, fun h g => ?_⟩
-        · rw [← (ih.1 D' h).2]; simp [AllHold, Holds, h0]
-        · intro ⟨hS, hD⟩; exact ih.2 h g ⟨fun r hr => hS r (by simp [hr]), hD⟩
-      · refine ⟨fun _ h => (by cases h), fun _ g ⟨hS, _⟩ => ?_⟩
-        have := hS (e, c) (by simp); simp only [Holds, h0] at this; exact ‹¬c = 0› this.symm
-    · rename_i v hf
-      have hv : coef e v ≠ 0 := by simpa using List.find?_some hf
+      · refine ⟨ih.1, fun g => ?_⟩; rw [← ih.2]; simp [AllHold, Holds, *]
+      · simp [AllHold, Holds, h0]; grind
+    · rename_i v hf; have hv : coef e v ≠ 0 := by simpa using List.find?_some hf
       generalize hr1 : (norm (scale (coef e v)⁻¹ e), c / coef e v) = r1
       have ev1 : ∀ g, ev r1.1 g = (coef e v)⁻¹ * ev e g := fun g => by rw [← hr1]; simp [ev_norm, ev_scale]
-      have c1 : ∀ u, coef r1.1 u = (coef e v)⁻¹ * coef e u := fun u => ev1 _
-      have c1v : coef r1.1 v = 1 := by rw [c1]; grind
-      have c1D : ∀ d ∈ D, coef r1.1 d.1 = 0 := fun d hd => by rw [c1, hC (e, c) (by simp) d hd]; grind
+      have c1v : coef r1.1 v = 1 := by rw [coef, ev1, ← coef]; grind
+      have c1D : ∀ d ∈ D, coef r1.1 d.1 = 0 := fun d hd => by rw [coef, ev1, ← coef, hC (e, c) (by simp) d hd]; simp
       have hold1 : ∀ g, Holds g (e, c) ↔ Holds g r1 := fun g => by
         simp only [Holds, ← hr1, ev_norm, ev_scale]; constructor <;> intro h <;> grind
       have ih := elim_spec (S.map (sub v r1)) ((v, r1) :: D.map fun d => (d.1, sub v r1 d.2)) ⟨?_, ?_⟩ ?_
-      · refine ⟨fun D' h => ⟨(ih.1 D' h).1, fun g => ?_⟩, fun h g hg => ih.2 h g ?_⟩
-        · rw [← (ih.1 D' h).2]
-          simp only [AllHold, DefsHold, List.forall_mem_cons, List.forall_mem_map]
-          constructor
-          · rintro ⟨⟨h1, hS⟩, hD⟩; have h1 := (hold1 g).1 h1
-            exact ⟨fun r hr => (holds_sub h1).2 (hS r hr), h1, fun d hd => (holds_sub h1).2 (hD d hd)⟩
-          · rintro ⟨hS, h1, hD⟩
-            exact ⟨⟨(hold1 g).2 h1, fun r hr => (holds_sub h1).1 (hS r hr)⟩, fun d hd => (holds_sub h1).1 (hD d hd)⟩
-        · simp only [AllHold, DefsHold, List.forall_mem_cons, List.forall_mem_map] at *
-          obtain ⟨⟨h1, hS⟩, hD⟩ := hg; have h1 := (hold1 g).1 h1
-          exact ⟨fun r hr => (holds_sub h1).2 (hS r hr), h1, fun d hd => (holds_sub h1).2 (hD d hd)⟩
-      · simp only [List.map_cons, List.map_map, List.nodup_cons, List.mem_map]
-        refine ⟨fun ⟨d, hd, e⟩ => ?_, by simpa [Function.comp_def] using hG.1⟩
-        have := c1D d hd; simp_all
+      · refine ⟨ih.1, fun g => ?_⟩; rw [← ih.2]
+        simp only [AllHold, DefsHold, List.forall_mem_cons, List.forall_mem_map, hold1]
+        by_cases h1 : Holds g r1 <;> simp [holds_sub, h1]
+      · simp [Function.comp_def, hG.1]; grind
       · simp only [List.mem_cons, List.mem_map]
-        rintro d (rfl | ⟨d, hd, rfl⟩) d' (rfl | ⟨d', hd', rfl⟩)
-        · simp [c1v]
-        · have := c1D d' hd'; have hne : d'.1 ≠ v := fun e => by simp_all
-          simp [this, hne]
-        · rw [coef_sub, c1v]; have hne : v ≠ d.1 := fun e => by have := c1D d hd; simp_all
-          simp [hne]
-        · rw [coef_sub, c1D d' hd', hG.2 d hd d' hd']; simp; grind
+        rintro d (rfl | ⟨d, hd, rfl⟩) d' (rfl | ⟨d', hd', rfl⟩) <;> simp only [coef_sub, c1v] <;> have := hG.2 <;> grind
       · simp only [List.mem_map, List.mem_cons]
-        rintro _ ⟨r, hr, rfl⟩ d (rfl | ⟨d, hd, rfl⟩)
-        · rw [coef_sub, c1v]; simp
-        · rw [coef_sub, c1D d hd, hC r (by simp [hr]) d hd]; simp
+        rintro _ ⟨r, hr, rfl⟩ d (rfl | ⟨d, hd, rfl⟩) <;> simp only [coef_sub, c1v] <;> grind
 termination_by S => S.length
 
 /-- A solution: set the free names from `b`, then each defined name so its definition holds. -/
-def build (D : List Def) (b : String → Rat) : String → Rat :=
-  match D with
-  | [] => b
-  | d :: D => let g := build D b; fun n => if n = d.1 then d.2.2 - ev d.2.1 g + g d.1 else g n
+def build : List Def → (String → Rat) → String → Rat
+  | [], b => b
+  | d :: D, b => let g := build D b; fun n => if n = d.1 then d.2.2 - ev d.2.1 g + g d.1 else g n
 
 theorem build_spec (b) : ∀ D, Good D → DefsHold D (build D b) ∧ ∀ n ∉ D.map (·.1), build D b n = b n
   | [], _ => ⟨by simp [DefsHold], fun _ _ => rfl⟩
   | d :: D, hG => by
-    have hG' : Good D := ⟨(List.nodup_cons.1 hG.1).2, fun x hx y hy => hG.2 x (by simp [hx]) y (by simp [hy])⟩
-    obtain ⟨ih, ihf⟩ := build_spec b D hG'
-    refine ⟨fun d' hd' => ?_, fun n hn => ?_⟩
-    · simp only [build, Holds, ev_update]
-      rcases List.mem_cons.1 hd' with rfl | hd'
-      · rw [hG.2 d' (by simp) d' (by simp)]; simp; grind
-      · have hne : d.1 ≠ d'.1 := fun e => (List.nodup_cons.1 hG.1).1 (List.mem_map.2 ⟨d', hd', e.symm⟩)
-        rw [hG.2 d' (by simp [hd']) d (by simp)]; simpa [hne, Holds] using ih d' hd'
-    · simp only [List.map_cons, List.mem_cons, not_or] at hn; simp [build, hn.1, ihf n hn.2]
+    obtain ⟨ih, ihf⟩ := build_spec b D ⟨(List.nodup_cons.1 hG.1).2, fun x hx y hy => hG.2 x (by simp [hx]) y (by simp [hy])⟩
+    refine ⟨fun d' hd' => ?_, fun n hn => by simp_all [build]⟩
+    simp only [build, Holds, ev_update]; have := hG.2 d' hd' d (by simp); have := ih d'; have := hG.1; simp_all [Holds]; grind
+
+/-- In a built solution, a defined name's value comes from the free values alone. -/
+theorem build_def {D b} (hG : Good D) {d} (hd : d ∈ D) : build D b d.1 = d.2.2 - ev d.2.1 b + b d.1 := by
+  obtain ⟨h, hf⟩ := build_spec b D hG
+  have := h d hd; rw [Holds, ev_split _ d.1, ev_congr (List.filter _ _) _ b fun q hq => ?_, hG.2 d hd d hd] at this
+  · rw [ev_split d.2.1 d.1 b, hG.2 d hd d hd]; simp at *; grind
+  · obtain ⟨hq, hne⟩ := List.mem_filter.1 hq; simp only [decide_eq_true_eq] at hne; rw [coef_filter hne]
+    have := hG.2 d hd; by_cases hp : q.1 ∈ D.map (·.1) <;> simp_all <;> grind
 
 /-- `t` has value `c` in every solution, and there is one. -/
 def LocS (S : List (Lin × Rat)) (t : String) (c : Rat) : Prop := (∃ g, AllHold S g) ∧ ∀ g, AllHold S g → g t = c
@@ -211,50 +165,27 @@ def LocS (S : List (Lin × Rat)) (t : String) (c : Rat) : Prop := (∃ g, AllHol
 def solveS (S : List (Lin × Rat)) (t : String) : PSum {c // LocS S t c} (∀ c, ¬ LocS S t c) :=
   have spec := elim_spec S [] ⟨List.nodup_nil, by simp⟩ (by simp)
   match h : elim S [] with
-  | none => .inr fun _ ⟨⟨g, hg⟩, _⟩ => spec.2 h g ⟨hg, by simp [DefsHold]⟩
+  | none => .inr fun _ ⟨⟨g, hg⟩, _⟩ => by simpa [h] using (spec.2 g).1 ⟨hg, by simp [DefsHold]⟩
   | some D =>
-    have hG := (spec.1 D h).1
-    have sol : ∀ g, AllHold S g ↔ DefsHold D g := fun g => by simpa [DefsHold] using (spec.1 D h).2 g
-    have ⟨hb, hbf⟩ := build_spec (fun _ => 0) D hG
+    have hG := spec.1 D h
+    have sol : ∀ b, AllHold S (build D b) := fun b => by simpa [DefsHold, h] using (spec.2 _).2 ⟨D, h, (build_spec b D hG).1⟩
     match hd : D.find? (·.1 = t) with
-    | none =>
-      have ht : t ∉ D.map (·.1) := fun ht => by
-        obtain ⟨d, hd', e⟩ := List.mem_map.1 ht; exact absurd (List.find?_eq_none.1 hd d hd') (by simp [e])
-      have ⟨hb1, hbf1⟩ := build_spec (fun n => if n = t then 1 else 0) D hG
-      .inr fun c ⟨_, hc⟩ => by
-        have := (hc (build D fun _ => 0) ((sol _).2 hb)).trans (hc _ ((sol _).2 hb1)).symm
-        rw [hbf _ ht, hbf1 _ ht] at this; simp at this
+    | none => .inr fun c ⟨_, hc⟩ => by
+        have := (hc _ (sol fun _ => 0)).trans (hc _ (sol fun n => if n = t then 1 else 0)).symm
+        simp [(build_spec _ D hG).2 t (by simp at hd ⊢; grind)] at this
     | some d =>
       have hdD := List.mem_of_find?_eq_some hd
       have hdt : d.1 = t := by simpa using List.find?_some hd
-      have hdt1 : coef d.2.1 t = 1 := by rw [← hdt, hG.2 d hdD d hdD]; simp
       match hw : (d.2.1.map (·.1)).find? (fun w => w ≠ t && coef d.2.1 w ≠ 0) with
-      | none => .inl ⟨d.2.2, ⟨_, (sol _).2 hb⟩, fun g hg => by
-          have := (sol g).1 hg d hdD; simp only [Holds] at this; rw [← this]
-          rw [ev_congr d.2.1 g (fun n => if n = t then g t else (fun _ => 0) n) fun q hq => ?_, ev_update, ev_zero, hdt1]
-          · simp; grind
-          · by_cases e : q.1 = t
-            · simp [e]
-            · exact .inl (by simpa [e] using List.find?_eq_none.1 hw q.1 (List.mem_map_of_mem hq))⟩
+      | none => .inl ⟨d.2.2, ⟨_, sol fun _ => 0⟩, fun g hg => by
+          have := (by simpa [DefsHold, h] using (spec.2 g).1 ⟨hg, by simp [DefsHold]⟩ : DefsHold D g) d hdD
+          rw [Holds, ev_split _ t, ← hdt, hG.2 d hdD d hdD, ev_congr _ g (fun _ => 0) fun q hq => .inl ?_, ev_zero] at this
+          · simpa [hdt] using this
+          · obtain ⟨hq, hne⟩ := List.mem_filter.1 hq; simp at hne hw; rw [coef_filter hne]; grind⟩
       | some w => .inr fun c ⟨_, hc⟩ => by
-          have hw' := List.find?_some hw; simp only [Bool.and_eq_true, decide_eq_true_eq] at hw'
-          have hwD : w ∉ D.map (·.1) := fun h => by
-            obtain ⟨d', hd', e⟩ := List.mem_map.1 h; have := hG.2 d hdD d' hd'
-            rw [e, hdt] at this; simp [hw'.1] at this; exact hw'.2 this
-          have ⟨hb1, hbf1⟩ := build_spec (fun n => if n = w then 1 else 0) D hG
-          have e0 := hb d hdD; have e1 := hb1 d hdD; simp only [Holds] at e0 e1
-          rw [ev_congr d.2.1 _ (fun n => if n = t then build D (fun n => if n = w then 1 else 0) t else
-            (fun n => if n = w then 1 else build D (fun _ => 0) n) n) fun q hq => ?_] at e1
-          · rw [ev_update, ev_update, hdt1, hbf w hwD, hc (build D fun _ => 0) ((sol _).2 hb), hc (build D fun n => if n = w then 1 else 0) ((sol _).2 hb1), e0] at e1
-            simp at e1; exact hw'.2 (by grind)
-          · by_cases e : q.1 = t
-            · simp [e]
-            by_cases e' : q.1 = w
-            · exact .inr (by simp [e', hw'.1, hbf1 w hwD])
-            by_cases hp : q.1 ∈ D.map (·.1)
-            · obtain ⟨d', hd', hq'⟩ := List.mem_map.1 hp
-              exact .inl (by rw [← hq', hG.2 d hdD d' hd']; simp [hq', hdt, e])
-            · exact .inr (by simp [e, e', hbf q.1 hp, hbf1 q.1 hp])
+          have := (hc _ (sol fun _ => 0)).trans (hc _ (sol fun n => if n = w then 1 else 0)).symm
+          rw [← hdt, build_def hG hdD, build_def hG hdD, ev_zero, hdt] at this
+          have := List.find?_some hw; simp [coef] at *; grind
 
 /-! The instructions as equations, x and y separately. -/
 
@@ -267,19 +198,14 @@ def row (i : Bool) (e : String × Rule) : Lin × Rat :=
 
 theorem sat_iff (I f) : Sat I f ↔ AllHold (I.map (row true)) (fun n => (f n).1) ∧
     AllHold (I.map (row false)) (fun n => (f n).2) := by
-  simp only [Sat, AllHold, List.forall_mem_map, ← forall_and]
-  refine forall_congr' fun ⟨n, r⟩ => imp_congr_right fun _ => ?_
-  cases r <;> simp only [row, Holds, ev, Prod.ext_iff, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil] <;>
-    constructor <;> intro h <;> grind
+  simp only [Sat, AllHold, List.forall_mem_map, ← forall_and]; refine forall_congr' fun ⟨n, r⟩ => imp_congr_right fun _ => ?_
+  cases r <;> simp [row, Holds, ev, Prod.ext_iff] <;> grind
 
 theorem loc_iff (I t a) : Located I t a ↔ LocS (I.map (row true)) t a.1 ∧ LocS (I.map (row false)) t a.2 := by
-  constructor
-  · rintro ⟨⟨f, hf⟩, hu⟩; have hf' := (sat_iff I f).1 hf
-    exact ⟨⟨⟨_, hf'.1⟩, fun g hg => congrArg Prod.fst (hu (fun n => (g n, (f n).2)) ((sat_iff _ _).2 ⟨hg, hf'.2⟩))⟩,
-      ⟨_, hf'.2⟩, fun g hg => congrArg Prod.snd (hu (fun n => ((f n).1, g n)) ((sat_iff _ _).2 ⟨hf'.1, hg⟩))⟩
-  · rintro ⟨⟨⟨gx, hx⟩, ux⟩, ⟨gy, hy⟩, uy⟩
-    exact ⟨⟨fun n => (gx n, gy n), (sat_iff _ _).2 ⟨hx, hy⟩⟩, fun f hf =>
-      Prod.ext (ux _ ((sat_iff I f).1 hf).1) (uy _ ((sat_iff I f).1 hf).2)⟩
+  simp only [Located, LocS, sat_iff]
+  exact ⟨fun ⟨⟨f, hx, hy⟩, hu⟩ => ⟨⟨⟨_, hx⟩, fun g hg => congrArg Prod.fst (hu (fun n => (g n, (f n).2)) ⟨hg, hy⟩)⟩,
+    ⟨_, hy⟩, fun g hg => congrArg Prod.snd (hu (fun n => ((f n).1, g n)) ⟨hx, hg⟩)⟩, fun ⟨⟨⟨a, ha⟩, ua⟩, ⟨b, hb⟩, ub⟩ =>
+    ⟨⟨fun n => (a n, b n), ha, hb⟩, fun f hf => Prod.ext (ua _ hf.1) (ub _ hf.2)⟩⟩
 
 /-- Where `t` is, with the proof; or a proof that the instructions don't pin it to one point. -/
 def solve (I : List (String × Rule)) (t : String) : PSum {a // Located I t a} (∀ a, ¬ Located I t a) :=
@@ -289,9 +215,7 @@ def solve (I : List (String × Rule)) (t : String) : PSum {a // Located I t a} (
   | _, .inr h => .inr fun a ha => h a.2 ((loc_iff I t a).1 ha).2
 
 def answer (I : List (String × Rule)) (t : String) : String :=
-  match solve I t with
-  | .inl ⟨(x, y), _⟩ => s!"{x},{y}"
-  | .inr _ => "nowhere"
+  match solve I t with | .inl ⟨(x, y), _⟩ => s!"{x},{y}" | .inr _ => "nowhere"
 
 def ex := "A is at 10606,13707\nB is +17,-161 from A\nC is -91,+60 from D\nE is at 10379,13888\nG is +0,-0 from H\nSHOVEL is between F and C\nF is at 9960,13817\nD is between E and B"
 #guard answer (parse ex) "SHOVEL" == "10185,13797"

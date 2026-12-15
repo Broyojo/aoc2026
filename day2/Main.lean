@@ -52,10 +52,7 @@ def best (f : Nat → Nat) : List Nat → Nat
 
 theorem best_spec (f : Nat → Nat) : ∀ l, l ≠ [] → best f l ∈ l ∧ ∀ y ∈ l, f y ≤ f (best f l)
   | [], h => absurd rfl h
-  | x :: xs, _ => by
-    by_cases e : xs = []
-    · subst e; simp [best]
-    · have := best_spec f xs e; unfold best; split <;> grind
+  | x :: xs, _ => by have := best_spec f xs; unfold best; by_cases xs = [] <;> split <;> grind
 
 def go : Nat → Nat → List Nat → Nat
   | 0, _, _ => 0
@@ -63,17 +60,13 @@ def go : Nat → Nat → List Nat → Nat
       let c := best (step p) l; step p c + go k (p + step p c) (l.erase c)
 
 theorem go_greedy : ∀ k p (l : List Nat), l.length ≤ k → (∀ c ∈ l, c < 6) → Greedy p l (go k p l)
-  | 0, p, l, hl, _ => by
-    have : l = [] := List.length_eq_zero_iff.1 (by omega)
-    subst this; exact .nil p
+  | 0, p, [], _, _ => .nil p
   | k + 1, p, l, hl, h6 => by
     unfold go; split
     · subst_vars; exact .nil p
     · have ⟨hm, hmax⟩ := best_spec (step p) l ‹_›
-      refine .cons hm (step_next p _ (h6 _ hm)) (fun x hx e he => ?_) (go_greedy k _ _ ?_ ?_)
-      · rw [next_unique he (step_next p x (h6 x hx))]; exact hmax x hx
-      · rw [List.length_erase_of_mem hm]; omega
-      · exact fun c hc => h6 c (List.mem_of_mem_erase hc)
+      refine .cons hm (step_next p _ (h6 _ hm)) (fun x hx e he => ?_) (go_greedy k _ _ (by grind) (by grind))
+      rw [next_unique he (step_next p x (h6 x hx))]; exact hmax x hx
 
 theorem greedy_unique {p n m l} (h : Greedy p l n) (h' : Greedy p l m) : n = m := by
   induction h generalizing m with
@@ -81,9 +74,7 @@ theorem greedy_unique {p n m l} (h : Greedy p l n) (h' : Greedy p l m) : n = m :
   | cons hc hn hmax _ ih =>
     cases h' with
     | nil => simp at hc
-    | cons hc' hn' hmax' hrest =>
-      have hd := Nat.le_antisymm (hmax' _ hc _ hn) (hmax _ hc' _ hn'); subst hd
-      have e := hn'.2.1.symm.trans hn.2.1; subst e; rw [ih hrest]
+    | cons hc' hn' hmax' hrest => have := hmax' _ hc _ hn; have := hmax _ hc' _ hn'; grind [Next]
 
 def greedy (l : List Nat) : Nat := go l.length 0 l
 
