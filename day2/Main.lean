@@ -24,9 +24,6 @@ def step (p c : Nat) : Nat := (c + 5 - p % 6) % 6 + 1
 theorem step_next (p c) (hc : c < 6) : Next p c (step p c) := by
   unfold Next step; exact ⟨by omega, by omega, fun _ _ _ => by omega⟩
 
-theorem next_unique {p c d d'} (h : Next p c d) (h' : Next p c d') : d = d' := by
-  have := h.2.2 d' h'.1; have := h'.2.2 d h.1; have := h.2.1; have := h'.2.1; omega
-
 /-! Part 1 -/
 
 def dist (p : Nat) : List Nat → Nat
@@ -38,43 +35,27 @@ theorem walk_correct (p) (cs : List Nat) (h : ∀ c ∈ cs, c < 6) :
   induction cs generalizing p with
   | nil => exact ⟨.nil p, fun _ w => by cases w; rfl⟩
   | cons c cs ih =>
-    have s := step_next p c (h c (by simp))
-    have ih := ih (p + step p c) (fun x hx => h x (by simp [hx]))
-    refine ⟨.cons s ih.1, fun _ w => ?_⟩
-    cases w with | cons hn w => have := next_unique hn s; subst this; rw [ih.2 _ w]; rfl
+    have s := step_next p c (h c (by simp)); have ih := ih (p + step p c) (by grind)
+    exact ⟨.cons s ih.1, fun _ w => by cases w; grind [Next, dist]⟩
 
 /-! Part 2 -/
 
-/-- The element of `l` with the largest `f`. -/
-def best (f : Nat → Nat) : List Nat → Nat
-  | [] => 0
-  | x :: xs => if xs = [] ∨ f (best f xs) < f x then x else best f xs
-
-theorem best_spec (f : Nat → Nat) : ∀ l, l ≠ [] → best f l ∈ l ∧ ∀ y ∈ l, f y ≤ f (best f l)
-  | [], h => absurd rfl h
-  | x :: xs, _ => by have := best_spec f xs; unfold best; by_cases xs = [] <;> split <;> grind
-
 def go : Nat → Nat → List Nat → Nat
   | 0, _, _ => 0
-  | k + 1, p, l => if l = [] then 0 else
-      let c := best (step p) l; step p c + go k (p + step p c) (l.erase c)
+  | k + 1, p, l => if h : l = [] then 0 else
+      let c := l.maxOn (step p) h; step p c + go k (p + step p c) (l.erase c)
 
 theorem go_greedy : ∀ k p (l : List Nat), l.length ≤ k → (∀ c ∈ l, c < 6) → Greedy p l (go k p l)
   | 0, p, [], _, _ => .nil p
   | k + 1, p, l, hl, h6 => by
     unfold go; split
     · subst_vars; exact .nil p
-    · have ⟨hm, hmax⟩ := best_spec (step p) l ‹_›
-      refine .cons hm (step_next p _ (h6 _ hm)) (fun x hx e he => ?_) (go_greedy k _ _ (by grind) (by grind))
-      rw [next_unique he (step_next p x (h6 x hx))]; exact hmax x hx
+    · refine .cons List.maxOn_mem (step_next p _ (h6 _ List.maxOn_mem)) (fun x hx e he => ?_) (go_greedy k _ _ ?_ ?_)
+      · have := List.le_apply_maxOn_of_mem (f := step p) hx; have := step_next p x (h6 x hx); grind [Next]
+      all_goals grind [List.maxOn_mem]
 
 theorem greedy_unique {p n m l} (h : Greedy p l n) (h' : Greedy p l m) : n = m := by
-  induction h generalizing m with
-  | nil => cases h' with | nil => rfl | cons hc => simp at hc
-  | cons hc hn hmax _ ih =>
-    cases h' with
-    | nil => simp at hc
-    | cons hc' hn' hmax' hrest => have := hmax' _ hc _ hn; have := hmax _ hc' _ hn'; grind [Next]
+  induction h generalizing m <;> cases h' <;> grind [Next]
 
 def greedy (l : List Nat) : Nat := go l.length 0 l
 

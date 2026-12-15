@@ -92,71 +92,49 @@ theorem length_tuples {α} (C : List α) : ∀ n, (tuples C n).length = C.length
   | 0 => rfl
   | n + 1 => by simp [tuples, length_tuples C n, List.map_const', List.sum_replicate_nat, Nat.pow_succ, Nat.mul_comm]
 
-/-! Lower bounds: `val` drops by at most one per step and is 0 on shelters. -/
+/-! Lower bounds: `val` is 0 on shelters and off the map; checked at run time to drop by at most one per step
+(if the check failed, 0 everywhere would be used instead). -/
 
 abbrev cells (g : Grid) := g.cells (· != '#')
 abbrev Cs (g : Grid) (s : List Pos) : Prop := ∀ p ∈ s, p ∈ cells g
 abbrev Dist := Std.HashMap Pos Nat
 
-def val (g : Grid) (D : Dist) (p : Pos) : Nat := if g.getI? p = some 'S' then 0 else D.getD p 1000000
+def val (g : Grid) (D : Dist) (p : Pos) : Nat := if isOpen g p ∧ g.getI? p ≠ some 'S' then D.getD p 0 else 0
 
-theorem cell_iff {g p} : p ∈ cells g ↔ isOpen g p = true := Grid.mem_cells ..
+/-- Distances to the nearest shelter, breadth-first (unverified: `ok` checks them). -/
+def dist (g : Grid) : Dist :=
+  let sh := g.cells (· == 'S')
+  (Nat.repeat (fun (D, f, k) =>
+    let (D, n) := (f.flatMap fun p => dirs.map (mv p)).foldl (init := (D, []))
+      fun (D, n) q => if isOpen g q && !D.contains q then (D.insert q (k + 1), q :: n) else (D, n)
+    (D, n, k + 1)) (cells g).length (Std.HashMap.ofList (sh.map (·, 0)), sh, 0)).1
 
-theorem val_ins {g D p x q} (h : 0 < val g D p) : val g (D.insert p x) q = if p = q then x else val g D q := by
-  unfold val at *; by_cases p = q <;> split at h <;> simp_all [Std.HashMap.getD_insert]
+def ok (g : Grid) (D : Dist) : Bool :=
+  (cells g).all fun p => dirs.all fun d => !isOpen g (mv p d) || val g D p ≤ val g D (mv p d) + 1
 
-/-- `val` rises by at most one along each step `(p, d)` not in the worklist `q`. -/
-def Lip (g : Grid) (D : Dist) (q : List (Pos × Pos)) : Prop :=
-  ∀ p ∈ cells g, ∀ d ∈ dirs, (p, d) ∉ q → isOpen g (mv p d) → val g D (mv p d) ≤ val g D p + 1
+def dist' (g : Grid) : {D // ok g D} := if h : ok g (dist g) then ⟨_, h⟩ else ⟨∅, by simp [ok, val]⟩
 
-theorem lip {g D p d} (hl : Lip g D []) (hp : p ∈ cells g) (hd : d ∈ dirs) (ho : isOpen g (mv p d)) :
-    val g D p ≤ val g D (mv p d) + 1 := by have := hl _ (cell_iff.2 ho) (-d.1, -d.2); simp [dirs, mv, cell_iff] at *; grind
-
-theorem sum_lt {α} (f h : α → Nat) : ∀ l : List α, (∀ x ∈ l, f x ≤ h x) →
-    (l.map f).sum ≤ (l.map h).sum ∧ ((∃ x ∈ l, f x < h x) → (l.map f).sum < (l.map h).sum)
-  | [], _ => by simp
-  | a :: l, H => by
-    have ⟨h1, h2⟩ := sum_lt f h l fun y hy => H y (by simp [hy]); have := H a (by simp)
-    simp only [List.map_cons, List.sum_cons, List.mem_cons, exists_eq_or_imp]
-    exact ⟨by omega, fun | .inl _ => by omega | .inr e => by have := h2 e; omega⟩
-
-/-- Lower `val` along steps from the worklist until none can be lowered (a breadth-first search, as relaxation). -/
-def relax (g : Grid) (D : Dist) : (q : List (Pos × Pos)) → Lip g D q → {D : Dist // Lip g D []}
-  | [], hl => ⟨D, hl⟩
-  | (p, d) :: q, hl =>
-    if h : isOpen g (mv p d) ∧ val g D p + 1 < val g D (mv p d) then
-      relax g (D.insert (mv p d) (val g D p + 1)) (dirs.map (mv p d, ·) ++ (p, d) :: q)
-        fun r hr d' hd' hq ho => by
-          have := hl r hr d' hd' (by simp_all) ho
-          rw [val_ins (by omega), val_ins (by omega)]; grind
-    else relax g D q fun r hr d' hd' hq ho => by have := hl r hr d' hd'; grind
-termination_by q => (((cells g).map (val g D)).sum, q.length)
-decreasing_by
-  · exact Prod.Lex.left _ _ ((sum_lt _ _ _ fun r _ => by rw [val_ins (by omega)]; split <;> (subst_vars; omega)).2
-      ⟨mv p d, cell_iff.2 h.1, by rw [val_ins (by omega)]; simp [h.2]⟩)
-  · exact Prod.Lex.right _ (by simp)
-
-def dists (g : Grid) : {D : Dist // Lip g D []} :=
-  relax g ∅ ((cells g).flatMap fun p => dirs.map (p, ·)) fun p hp _ hd hq => absurd (List.mem_flatMap.2 ⟨p, hp, List.mem_map_of_mem hd⟩) hq
+theorem lip {g D p d} (h : ok g D) (hd : d ∈ dirs) (ho : isOpen g (mv p d)) : val g D p ≤ val g D (mv p d) + 1 := by
+  by_cases hp : isOpen g p
+  · simp only [ok, List.all_eq_true] at h; have := h p ((Grid.mem_cells ..).2 hp) d hd; simp_all
+  · simp [val, hp]
 
 /-- Every step of `R` keeps the robots, on open tiles. -/
 abbrev Pres (R : List Pos → List Pos → Prop) (g : Grid) := ∀ s t, R s t → Cs g s → t.length = s.length ∧ Cs g t
 
 /-- `H s` is at most the number of instructions any run from `s` needs. -/
-abbrev Lower (R : List Pos → List Pos → Prop) (g : Grid) (H : List Pos → Nat) :=
-  ∀ s m e, Run R s m e → Done g e → Cs g s → H s ≤ m
+abbrev Lower (R : List Pos → List Pos → Prop) (g : Grid) (H : List Pos → Nat) := ∀ s m e, Run R s m e → Done g e → H s ≤ m
 
-theorem lower {R g H} (hR : Pres R g) (h0 : ∀ e, Done g e → H e = 0) (h1 : ∀ s t, R s t → Cs g s → H s ≤ H t + 1) :
-    Lower R g H
-  | _, _, _, .nil _, hd, _ => Nat.le_of_eq (h0 _ hd)
-  | _, _, _, .cons hr h, hd, hs => by have := lower hR h0 h1 _ _ _ h hd (hR _ _ hr hs).2; have := h1 _ _ hr hs; omega
+theorem lower {R g H} (h0 : ∀ e, Done g e → H e = 0) (h1 : ∀ s t, R s t → H s ≤ H t + 1) : Lower R g H
+  | _, _, _, .nil _, hd => Nat.le_of_eq (h0 _ hd)
+  | _, _, _, .cons hr h, hd => by have := lower h0 h1 _ _ _ h hd; have := h1 _ _ hr; omega
 
 theorem move_ok {g} : Pres (Move g) g := fun s t h hs => by
   obtain ⟨i, hi, d, -, ho, -, rfl⟩ := h
-  exact ⟨by simp, fun p hp => (List.mem_or_eq_of_mem_set hp).elim (hs p) fun e => e ▸ cell_iff.2 ho⟩
+  exact ⟨by simp, fun p hp => (List.mem_or_eq_of_mem_set hp).elim (hs p) fun e => e ▸ (Grid.mem_cells ..).2 ho⟩
 
 theorem push_ok {g} : Pres (Bcast g) g := fun s t h hs => by
-  obtain ⟨d, -, rfl⟩ := h; simp only [push, Cs, cell_iff] at *; refine ⟨by simp, ?_⟩; simp; grind
+  obtain ⟨d, -, rfl⟩ := h; simp only [push, Cs, Grid.mem_cells] at *; refine ⟨by simp, ?_⟩; simp; grind [isOpen]
 
 /-! Part 1: the total distance of the robots drops by at most one per instruction. -/
 
@@ -166,17 +144,13 @@ theorem sum_set {α} (f : α → Nat) : ∀ (l : List α) i (h : i < l.length) a
   | x :: l, 0, _, a => by simp; omega
   | x :: l, i + 1, h, a => by have := sum_set f l i (by simpa using h) a; simp at this ⊢; omega
 
-theorem lower1 {g D} (hl : Lip g D []) : Lower (Move g) g fun s => (s.map (val g D)).sum :=
-  lower move_ok (fun e hd => List.sum_eq_zero_iff_forall_eq_nat.2 (by simp_all [val]))
-    fun s t h hs => by
+theorem lower1 {g} (D : {D // ok g D}) : Lower (Move g) g fun s => (s.map (val g D.1)).sum :=
+  lower (fun e hd => List.sum_eq_zero_iff_forall_eq_nat.2 (by simp_all [val]))
+    fun s t h => by
       obtain ⟨i, hi, d, hd, ho, -, rfl⟩ := h
-      have := sum_set (val g D) s i hi (mv s[i] d); have := lip hl (hs _ (List.getElem_mem hi)) hd ho; omega
+      have := sum_set (val g D.1) s i hi (mv s[i] d); have := lip D.2 hd ho; omega
 
 /-! Depth-first search for runs of at most `b` instructions, cut off by the lower bound. -/
-
-/-- A run of at most `b` steps of `R` from `s` that gets everyone sheltered, or proof there is none. -/
-abbrev Search (R : List Pos → List Pos → Prop) (g : Grid) (s : List Pos) (b : Nat) :=
-  PSum {r : Nat × List Pos // r.1 ≤ b ∧ Run R s r.1 r.2 ∧ Done g r.2} (∀ m e, m ≤ b → Run R s m e → ¬ Done g e)
 
 def moves (g : Grid) (s : List Pos) : List (List Pos) :=
   (List.finRange s.length).flatMap fun (i : Fin _) => dirs.filterMap fun d =>
@@ -196,12 +170,13 @@ def firstOf {α} {A : α → Type} {B : α → Prop} : (ts : List α) → ((t : 
       | .inl ⟨u, hu, a⟩ => .inl ⟨u, by simp [hu], a⟩
       | .inr h => .inr fun u hu => (List.mem_cons.1 hu).elim (· ▸ b) (h u)
 
-def dfs (g : Grid) (H : List Pos → Nat) (hH : Lower (Move g) g H) (b : Nat) (s : List Pos) (hs : Cs g s) :
-    Search (Move g) g s b :=
+/-- A run of at most `b` instructions from `s` that gets everyone sheltered, or proof there is none. -/
+def dfs (g : Grid) (D : {D // ok g D}) (b : Nat) (s : List Pos) :
+    PSum {r : Nat × List Pos // r.1 ≤ b ∧ Run (Move g) s r.1 r.2 ∧ Done g r.2} (∀ m e, m ≤ b → Run (Move g) s m e → ¬ Done g e) :=
   if hd : Done g s then .inl ⟨(0, s), Nat.zero_le _, .nil _, hd⟩ else
-  if hh : b = 0 ∨ b < H s then .inr fun m e hm hr hde => by
-    have := hH _ _ _ hr hde hs; cases hr with | nil => exact hd hde | cons => omega
-  else match firstOf (moves g s) fun t ht => dfs g H hH (b - 1) t (move_ok _ _ (mem_moves.1 ht) hs).2 with
+  if hh : b = 0 ∨ b < (s.map (val g D.1)).sum then .inr fun m e hm hr hde => by
+    have := lower1 D _ _ _ hr hde; simp only at this; cases hr with | nil => exact hd hde | cons => omega
+  else match firstOf (moves g s) fun t _ => dfs g D (b - 1) t with
     | .inl ⟨t, ht, ⟨(m, e), hm, hr, hde⟩⟩ => .inl ⟨(m + 1, e), by omega, .cons (mem_moves.1 ht) hr, hde⟩
     | .inr h => .inr fun m e hm hr hde => match hr with
       | .nil _ => hd hde | .cons hmv hr => h _ (mem_moves.2 hmv) _ e (by omega) hr hde
@@ -209,24 +184,16 @@ def dfs (g : Grid) (H : List Pos → Nat) (hH : Lower (Move g) g H) (b : Nat) (s
 theorem start_cells (g : Grid) : Cs g (start g) := fun p hp => by
   simp only [start, Grid.mem_cells] at hp ⊢; revert hp; cases g.getI? p <;> simp_all
 
-/-- Given a run of `m` steps, search for shorter ones until there are none. -/
-def descend {R g} (inner : (b : Nat) → PSum {n // MinRun R g n} (Search R g (start g) b)) :
-    ∀ m e, Run R (start g) m e → Done g e → {n // MinRun R g n}
-  | 0, e, hr, hde => ⟨0, ⟨e, hr, hde⟩, fun _ _ _ _ => Nat.zero_le _⟩
-  | m + 1, e, hr, hde => match inner m with
-    | .inl r => r
-    | .inr (.inl ⟨(m', e'), _, hr', hde'⟩) => descend inner m' e' hr' hde'
-    | .inr (.inr h) => ⟨m + 1, ⟨e, hr, hde⟩, fun m' e' hr' hde' => Nat.lt_of_not_le fun hle => h m' e' hle hr' hde'⟩
-
-/-- Search with growing bounds `b` (`inner` may find a run it knows is shortest). Past the number of
-possible positions, a run that gets everyone sheltered could be cut shorter, so there is none. -/
-def outer {R} (g : Grid) (hR : Pres R g) (inner : (b : Nat) → PSum {n // MinRun R g n} (Search R g (start g) b)) (b : Nat) :
-    PSum {n // MinRun R g n} (∀ n, ¬ MinRun R g n) :=
-  match inner b with
+/-- Search with growing bounds: given that no run is shorter than `b`, `inner b` finds a shortest run or rules out
+all up to some `B ≥ b`. Past the number of possible positions, a run that gets everyone sheltered could be cut
+shorter, so there is none. -/
+def outer {R} (g : Grid) (hR : Pres R g) (inner : (b : Nat) → (∀ m e, m < b → Run R (start g) m e → ¬ Done g e) →
+    PSum {n // MinRun R g n} {B // b ≤ B ∧ ∀ m e, m ≤ B → Run R (start g) m e → ¬ Done g e}) (b : Nat)
+    (hN : ∀ m e, m < b → Run R (start g) m e → ¬ Done g e) : PSum {n // MinRun R g n} (∀ n, ¬ MinRun R g n) :=
+  match inner b hN with
   | .inl r => .inl r
-  | .inr (.inl ⟨(m, e), _, hr, hde⟩) => .inl (descend inner m e hr hde)
-  | .inr (.inr h) =>
-    if hc : b < (cells g).length ^ (start g).length then outer g hR inner (b + b / 16 + 1)
+  | .inr ⟨B, hB, h⟩ =>
+    if hc : B < (cells g).length ^ (start g).length then outer g hR inner (B + 1) fun m e hm => h m e (by omega)
     else .inr fun _ ⟨⟨e, hr, hde⟩, _⟩ => by
       let U := tuples (cells g) (start g).length
       have inU : ∀ {s m e}, s ∈ U → Run R s m e → Run (In R U) s m e := fun hs hr => by
@@ -236,21 +203,22 @@ def outer {R} (g : Grid) (hR : Pres R g) (inner : (b : Nat) → PSum {n // MinRu
       obtain ⟨m, hm, hr'⟩ := short U (inU ((mem_tuples _ _ _).2 ⟨rfl, start_cells g⟩) hr)
       rw [length_tuples] at hm; exact h m e (by omega) (hr'.imp And.right) hde
 termination_by (cells g).length ^ (start g).length - b
+decreasing_by omega
 
 /-! Part 2. The farthest robot's distance drops by at most one per broadcast. A breadth-first search,
 layer by layer, keeps only positions that could still finish within `b`. -/
 
-def hmax (g : Grid) (D : Dist) (s : List Pos) : Nat := (s.map (val g D)).foldr max 0
+def hmax (g : Grid) (D : {D // ok g D}) (s : List Pos) : Nat := (s.map (val g D.1)).foldr max 0
 
-theorem hmax_le {g D k s} : hmax g D s ≤ k ↔ ∀ p ∈ s, val g D p ≤ k := by
+theorem hmax_le {g D k s} : hmax g D s ≤ k ↔ ∀ p ∈ s, val g D.1 p ≤ k := by
   induction s <;> simp_all [hmax, Nat.max_le]
 
-theorem lower2 {g D} (hl : Lip g D []) : Lower (Bcast g) g (hmax g D) :=
-  lower push_ok (fun e hd => Nat.le_zero.1 (hmax_le.2 fun p hp => by simp [val, hd.2 p hp]))
-    fun s t h hs => by
+theorem lower2 {g} (D : {D // ok g D}) : Lower (Bcast g) g (hmax g D) :=
+  lower (fun e hd => Nat.le_zero.1 (hmax_le.2 fun p hp => by simp [val, hd.2 p hp]))
+    fun s t h => by
       obtain ⟨d, hd, rfl⟩ := h; refine hmax_le.2 fun p hp => ?_
       have hq := hmax_le.1 (Nat.le_refl (hmax g D (push g s d))) _ (List.mem_map_of_mem hp)
-      split at hq <;> first | omega | (have := lip hl (hs p hp) hd (by simp_all); omega)
+      split at hq <;> first | omega | (have := lip (p := p) D.2 hd (by simp_all); omega)
 
 theorem Run.snoc {α R} {x y z : α} : ∀ {n}, Run R x n y → R y z → Run R x (n + 1) z
   | _, .nil _, h' => .cons h' (.nil _)
@@ -262,29 +230,29 @@ theorem Run.unsnoc {α R} {x z : α} : ∀ {n}, Run R x (n + 1) z → ∃ y, Run
 
 /-- Layer `k`: the positions first reached after `k` broadcasts that could still finish within `b`
 (`vis`: everything reached so far). -/
-def layers (g : Grid) (H : List Pos → Nat) (hH : Lower (Bcast g) g H) (b k : Nat) (L : List (List Pos))
-    (vis : Std.HashSet (List Pos)) (hL : ∀ x ∈ L, Run (Bcast g) (start g) k x ∧ Cs g x)
-    (hV : ∀ x ∈ vis, ∃ j ≤ k, Run (Bcast g) (start g) j x)
+def layers (g : Grid) (D : {D // ok g D}) (b k : Nat) (L : List (List Pos)) (vis : Std.HashSet (List Pos))
+    (hL : ∀ x ∈ L, Run (Bcast g) (start g) k x) (hV : ∀ x ∈ vis, ∃ j ≤ k, Run (Bcast g) (start g) j x)
     (hC : ∀ x, Run (Bcast g) (start g) k x → (∀ j < k, ¬ Run (Bcast g) (start g) j x) →
       (∃ m e, Run (Bcast g) x m e ∧ Done g e ∧ k + m ≤ b) → x ∈ L)
-    (hN : ∀ m e, m < k → Run (Bcast g) (start g) m e → ¬ Done g e) : PSum {n // MinRun (Bcast g) g n} (Search (Bcast g) g (start g) b) :=
-  if hk : b < k then .inr (.inr fun m e hm => hN m e (by omega)) else
+    (hN : ∀ m e, m < k → Run (Bcast g) (start g) m e → ¬ Done g e) :
+    PSum {n // MinRun (Bcast g) g n} (∀ m e, m ≤ b → Run (Bcast g) (start g) m e → ¬ Done g e) :=
+  if hk : b < k then .inr fun m e hm => hN m e (by omega) else
   match hf : L.find? (fun x => decide (Done g x)) with
-  | some x => .inl ⟨k, ⟨x, (hL x (List.mem_of_find?_eq_some hf)).1, by simpa only [decide_eq_true_eq] using List.find?_some hf⟩,
+  | some x => .inl ⟨k, ⟨x, hL x (List.mem_of_find?_eq_some hf), by simpa [Done] using List.find?_some hf⟩,
     fun m e hr hde => Nat.le_of_not_lt fun hm => hN m e hm hr hde⟩
   | none =>
     let next := (Std.HashSet.ofList ((L.flatMap fun x => dirs.map (push g x)).filter
-      fun t => !vis.contains t && k + 1 + H t ≤ b)).toList
-    have hmem : ∀ t, t ∈ next ↔ (∃ x ∈ L, ∃ d ∈ dirs, push g x d = t) ∧ t ∉ vis ∧ k + 1 + H t ≤ b := by simp [next]
-    have hnext : ∀ t ∈ next, Run (Bcast g) (start g) (k + 1) t ∧ Cs g t := fun t ht => by
-      obtain ⟨⟨x, hx, d, hd, rfl⟩, -⟩ := (hmem t).1 ht; exact ⟨(hL x hx).1.snoc ⟨d, hd, rfl⟩, (push_ok _ _ ⟨d, hd, rfl⟩ (hL x hx).2).2⟩
-    layers g H hH b (k + 1) next (vis.insertMany next) hnext
+      fun t => !vis.contains t && k + 1 + hmax g D t ≤ b)).toList
+    have hmem : ∀ t, t ∈ next ↔ (∃ x ∈ L, ∃ d ∈ dirs, push g x d = t) ∧ t ∉ vis ∧ k + 1 + hmax g D t ≤ b := by simp [next]
+    have hnext : ∀ t ∈ next, Run (Bcast g) (start g) (k + 1) t := fun t ht => by
+      obtain ⟨⟨x, hx, d, hd, rfl⟩, -⟩ := (hmem t).1 ht; exact (hL x hx).snoc ⟨d, hd, rfl⟩
+    layers g D b (k + 1) next (vis.insertMany next) hnext
       (fun x hx => (Std.HashSet.mem_insertMany_list.1 hx).elim (fun hx => let ⟨j, hj, hr⟩ := hV x hx; ⟨j, by omega, hr⟩)
-        fun hx => ⟨k + 1, Nat.le_refl _, (hnext x (List.contains_iff_mem.1 hx)).1⟩)
+        fun hx => ⟨k + 1, Nat.le_refl _, hnext x (List.contains_iff_mem.1 hx)⟩)
       (fun t ht hfirst ⟨m, e, hr, hde, hmb⟩ => by
         obtain ⟨x, hx, hb⟩ := ht.unsnoc
         have hxL := hC x hx (fun j hj hr' => hfirst (j + 1) (by omega) (hr'.snoc hb)) ⟨m + 1, e, .cons hb hr, hde, by omega⟩
-        have := hH _ _ _ hr hde (push_ok _ _ hb (hL x hxL).2).2
+        have := lower2 D _ _ _ hr hde
         obtain ⟨d, hd, rfl⟩ := hb
         exact (hmem _).2 ⟨⟨x, hxL, d, hd, rfl⟩, fun hv => let ⟨j, hj, hr'⟩ := hV _ hv; hfirst j (by omega) hr', by omega⟩)
       fun m e hm hr hde => (Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hm)).elim (hN m e · hr hde) fun h => by
@@ -294,15 +262,15 @@ termination_by b + 1 - k
 
 /-- The fewest instructions for one region, or proof that the robots can't all be sheltered. -/
 def solveR (g : Grid) : PSum {n // MinRun (Move g) g n} (∀ n, ¬ MinRun (Move g) g n) :=
-  let ⟨_, hl⟩ := dists g
-  outer g move_ok (fun b => .inr (dfs g _ (lower1 hl) b (start g) (start_cells g))) 0
+  let D := dist' g; outer g move_ok (fun b hN => match dfs g D b (start g) with
+    | .inl ⟨(m, e), _, hr, hde⟩ => .inl ⟨m, ⟨e, hr, hde⟩, fun m' e' hr' hde' => Nat.le_of_not_lt fun _ => hN m' e' (by omega) hr' hde'⟩
+    | .inr h => .inr ⟨b, Nat.le_refl _, h⟩) 0 fun _ _ h => absurd h (Nat.not_lt_zero _)
 
 def solveR2 (g : Grid) : PSum {n // MinRun (Bcast g) g n} (∀ n, ¬ MinRun (Bcast g) g n) :=
-  let ⟨D, hl⟩ := dists g
-  outer g push_ok (fun b => layers g _ (lower2 hl) b 0 [start g] {start g}
-    (fun x hx => by cases List.mem_singleton.1 hx; exact ⟨.nil _, start_cells g⟩)
-    (fun _ h => ⟨0, Nat.le_refl _, by simp at h; exact h ▸ .nil _⟩) (fun x hx _ _ => by cases hx; simp)
-    fun _ _ h => absurd h (Nat.not_lt_zero _)) (hmax g D (start g))
+  let D := dist' g; outer g push_ok (fun b _ => match layers g D (b + b / 16 + 1) 0 [start g] {start g}
+      (fun x hx => by cases List.mem_singleton.1 hx; exact .nil _) (fun _ h => ⟨0, Nat.le_refl _, by simp at h; exact h ▸ .nil _⟩)
+      (fun x hx _ _ => by cases hx; simp) fun _ _ h => absurd h (Nat.not_lt_zero _) with | .inl r => .inl r | .inr h => .inr ⟨_, by omega, h⟩)
+    (hmax g D (start g)) fun _ _ hm hr hde => absurd (lower2 D _ _ _ hr hde) (by omega)
 
 def solve {R : Grid → List Pos → List Pos → Prop} (f : ∀ g, PSum {n // MinRun (R g) g n} (∀ n, ¬ MinRun (R g) g n)) :
     (gs : List Grid) → PSum {v // ProdOf R gs v} (∀ v, ¬ ProdOf R gs v)

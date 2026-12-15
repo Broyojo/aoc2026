@@ -48,15 +48,14 @@ def inIv (I : Iv) (v : Int) : Bool := I.1.all (· ≤ v) && I.2.all (v ≤ ·)
 
 /-- The values where the condition holds, and where it doesn't. -/
 def yes : Cond → Iv | .always => (none, none) | .lt y => (none, some (y - 1)) | .gt y => (some (y + 1), none)
-def no : Cond → List Iv | .always => [] | .lt y => [(some y, none)] | .gt y => [(none, some y)]
+def no : Cond → Iv | .always => (some 1, some 0) | .lt y => (some y, none) | .gt y => (none, some y)
 
 def meet (I J : Iv) : Iv :=
   (match I.1, J.1 with | some a, some b => some (max a b) | a, b => a.or b,
    match I.2, J.2 with | some a, some b => some (min a b) | a, b => a.or b)
 
-theorem in_meet (I J v) : inIv (meet I J) v = (inIv I v && inIv J v) := by
-  obtain ⟨a, b⟩ := I; obtain ⟨c, d⟩ := J
-  cases a <;> cases b <;> cases c <;> cases d <;> apply Bool.eq_iff_iff.2 <;> simp [meet, inIv, Int.max_le, Int.le_min] <;> omega
+theorem in_meet : ∀ I J v, inIv (meet I J) v = (inIv I v && inIv J v)
+  | (a, b), (c, d), v => by cases a <;> cases b <;> cases c <;> cases d <;> apply Bool.eq_iff_iff.2 <;> simp [meet, inIv] <;> omega
 
 /-- Undo an operation: the value it came from. -/
 def inv : Op → Int → Int | .add x, v => v - x | .sub x, v => x - v
@@ -69,7 +68,8 @@ theorem in_img (o I v) : inIv (img o I) v = inIv I (inv o v) := by
   generalize hw : inv o v = w; obtain ⟨a, b⟩ := I
   cases o <;> simp only [inv] at hw <;> cases a <;> cases b <;> apply Bool.eq_iff_iff.2 <;> simp [img, inIv] <;> omega
 
-theorem in_yes (c v) : inIv (yes c) v = holds c v := by cases c <;> apply Bool.eq_iff_iff.2 <;> simp [yes, inIv, holds] <;> omega
+theorem in_yes (c v) : inIv (yes c) v = holds c v ∧ inIv (no c) v = !holds c v := by
+  cases c <;> constructor <;> apply Bool.eq_iff_iff.2 <;> simp [yes, no, inIv, holds] <;> omega
 
 def evalS (st : List (Iv × Nat)) (v : Int) : Nat := (st.map fun e => if inIv e.1 v then e.2 else 0).sum
 
@@ -84,23 +84,17 @@ theorem eval_addTo (v) : ∀ st e, evalS (addTo st e) v = evalS st v + (if inIv 
   | [], ((a, b), m) => by unfold addTo; split <;> cases a <;> cases b <;> simp_all [empty, evalS, inIv] <;> omega
   | f :: st, e => by unfold addTo; have := eval_addTo v st e; split <;> simp_all [evalS] <;> split <;> omega
 
-def stepS (i : Instr) (st : List (Iv × Nat)) : List (Iv × Nat) :=
-  (st.flatMap fun e => (no i.cond).map (fun J => (meet e.1 J, e.2)) ++ [(img i.op (meet e.1 (yes i.cond)), e.2)]).foldl addTo []
+/-- One instruction on one interval: the part where it doesn't fire stays, the rest moves. -/
+def ins (i : Instr) (st : List (Iv × Nat)) (e : Iv × Nat) : List (Iv × Nat) :=
+  addTo (addTo st (meet e.1 (no i.cond), e.2)) (img i.op (meet e.1 (yes i.cond)), e.2)
 
-theorem eval_foldl (v) : ∀ (l acc : List (Iv × Nat)), evalS (l.foldl addTo acc) v = evalS acc v + evalS l v
+def stepS (i : Instr) (st : List (Iv × Nat)) : List (Iv × Nat) := st.foldl (ins i) []
+
+theorem eval_stepS (i v) : ∀ st acc, evalS (st.foldl (ins i) acc) v = evalS acc v +
+    ((if holds i.cond v then 0 else evalS st v) + (if holds i.cond (inv i.op v) then evalS st (inv i.op v) else 0))
   | [], acc => by simp [evalS]
-  | e :: l, acc => by rw [List.foldl_cons, eval_foldl v l, eval_addTo]; simp only [evalS, List.map_cons, List.sum_cons]; omega
-
-theorem eval_stepS (i v st) : evalS (stepS i st) v =
-    (if holds i.cond v then 0 else evalS st v) + (if holds i.cond (inv i.op v) then evalS st (inv i.op v) else 0) := by
-  rw [stepS, eval_foldl]; simp only [evalS, List.map_nil, List.sum_nil, Nat.zero_add]
-  induction st with
-  | nil => simp
-  | cons e st ih =>
-    have hn : ((no i.cond).map (fun J => (meet e.1 J, e.2)) |>.map fun e => if inIv e.1 v then e.2 else 0).sum =
-        if holds i.cond v then 0 else if inIv e.1 v then e.2 else 0 := by
-      cases i.cond <;> simp [no, holds, in_meet] <;> cases inIv e.1 v <;> simp [inIv] <;> split <;> split <;> omega
-    simp only [List.flatMap_cons, List.map_append, List.sum_append, ih, List.map_cons, List.sum_cons, hn, in_img, in_meet, in_yes]
+  | e :: st, acc => by
+    rw [List.foldl_cons, eval_stepS i v st, ins, eval_addTo, eval_addTo]; simp only [evalS, List.map_cons, List.sum_cons, in_img, in_meet, in_yes]
     cases holds i.cond v <;> cases holds i.cond (inv i.op v) <;> cases inIv e.1 v <;> cases inIv e.1 (inv i.op v) <;> simp <;> omega
 
 /-- Inputs reaching `v` after one more instruction: those that reached `v` (if it doesn't fire at
@@ -109,7 +103,7 @@ theorem count_step {F : Int → Int} {i : Instr} {st} (h : ∀ v, Count F v (eva
     Count (fun x => step (F x) i) v (evalS (stepS i st) v) := by
   obtain ⟨A, hA, hAm, hAl⟩ := h v; obtain ⟨B, hB, hBm, hBl⟩ := h (inv i.op v)
   have hop : ∀ a, i.op.apply a = v ↔ a = inv i.op v := fun a => by cases i.op <;> simp [inv, Op.apply] <;> omega
-  rw [eval_stepS]
+  rw [stepS, eval_stepS, evalS, List.map_nil, List.sum_nil, Nat.zero_add]
   cases h1 : holds i.cond v <;> cases h2 : holds i.cond (inv i.op v)
   · exact ⟨A, hA, fun x => by grind [step], by simp [hAl]⟩
   · exact ⟨A ++ B, List.nodup_append.2 ⟨hA, hB, by grind⟩, fun x => by grind [step], by simp [hAl, hBl]⟩

@@ -22,9 +22,7 @@ def IsSquare (axis : Bool) (t : Point → Bool) (S : List Point) : Prop :=
 /-! Each square has exactly one corner `p` with first side `(a, b)`, `a > 0`, `b ≥ 0`. -/
 
 theorem corners_rotate (x y a b : Int) : (corners (x + a, y + b) (-b, a)).Perm (corners (x, y) (a, b)) := by
-  have : corners (x + a, y + b) (-b, a) = [(x + a, y + b), (x + a - b, y + b + a), (x - b, y + a)] ++ [(x, y)] := by
-    simp only [corners, List.cons_append, List.nil_append, List.cons.injEq, Prod.mk.injEq, and_true, true_and]; omega
-  exact this ▸ List.perm_append_singleton _ _
+  have := List.perm_append_comm (l₁ := [(x, y)]) (l₂ := (corners (x, y) (a, b)).tail); simp [corners] at *; grind
 
 theorem exists_canon (x y a b : Int) (hv : (a, b) ≠ (0, 0)) : ∃ p a' b', 0 < a' ∧ 0 ≤ b' ∧
     ((a = 0 ∨ b = 0) → (a' = 0 ∨ b' = 0)) ∧ (corners p (a', b')).Perm (corners (x, y) (a, b)) := by
@@ -45,37 +43,24 @@ theorem canon_unique {x y a b x' y' a' b' : Int} (ha : 0 < a) (hb : 0 ≤ b) (ha
 
 /-! The algorithm: try every pair of trees `p, q` as a corner and the next one round. -/
 
+/-- The square with corners `p` and `q` next to each other. -/
+def side : Point × Point → List Point | ((x, y), (x', y')) => corners (x, y) (x' - x, y' - y)
+
 def descs (axis : Bool) (t : Point → Bool) (ts : List Point) : List (Point × Point) :=
-  ts.flatMap fun p => ts.filterMap fun q =>
-    if 0 < q.1 - p.1 && 0 ≤ q.2 - p.2 && (!axis || q.2 == p.2) &&
-        t (q.1 - (q.2 - p.2), q.2 + (q.1 - p.1)) && t (p.1 - (q.2 - p.2), p.2 + (q.1 - p.1))
-    then some (p, (q.1 - p.1, q.2 - p.2)) else none
-
-theorem mem_descs {axis t ts} (hm : ∀ p, p ∈ ts ↔ t p) (x y a b : Int) : ((x, y), (a, b)) ∈ descs axis t ts ↔
-    0 < a ∧ 0 ≤ b ∧ (axis → b = 0) ∧ ∀ q ∈ corners (x, y) (a, b), t q := by
-  simp only [descs, corners, List.mem_flatMap, List.mem_filterMap, Option.ite_none_right_eq_some,
-    Option.some.injEq, Prod.mk.injEq, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
-    beq_iff_eq, decide_eq_true_eq, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq, hm]
-  constructor
-  · rintro ⟨⟨x, y⟩, hp, ⟨x', y'⟩, hq, h, ⟨rfl, rfl⟩, rfl, rfl⟩; cases axis <;> grind
-  · exact fun ⟨_, _, _, h0, h1, _⟩ => ⟨(x, y), h0, (x + a, y + b), h1, by cases axis <;> grind⟩
-
-theorem nodup_descs (axis t) {ts : List Point} (hn : ts.Nodup) : (descs axis t ts).Nodup := by
-  refine nodup_flatMap_of_key Prod.fst hn (fun p _ => nodup_filterMap_of_inj hn ?_) ?_
-  · intro q q' d hq hq'; split at hq <;> split at hq' <;> grind
-  · intro p d hd; obtain ⟨q, -, hq⟩ := List.mem_filterMap.1 hd; split at hq <;> grind
+  (ts.flatMap fun p => ts.map (p, ·)).filter fun (p, q) => 0 < q.1 - p.1 && 0 ≤ q.2 - p.2 && (!axis || q.2 == p.2) && (side (p, q)).all t
 
 theorem count_correct (axis t) {ts : List Point} (hn : ts.Nodup) (hm : ∀ p, p ∈ ts ↔ t p) :
     CountUpTo List.Perm (IsSquare axis t) (descs axis t ts).length := by
-  refine CountUpTo.of_canon _ (fun d => corners d.1 d.2) (nodup_descs axis t hn) ?_ ?_ ?_ ?_
-  · rintro ⟨⟨x, y⟩, ⟨a, b⟩⟩ hd
-    obtain ⟨ha, -, hx, ht⟩ := (mem_descs hm x y a b).1 hd; exact ⟨ht, _, a, b, by grind, by grind, .refl _⟩
+  refine CountUpTo.of_canon _ side ((nodup_flatMap_of_key Prod.fst hn (fun p _ => hn.map _ fun _ _ h e => h (Prod.mk.inj e).2)
+    (by simp; grind)).filter _) ?_ ?_ ?_ ?_
+  · rintro ⟨⟨x, y⟩, ⟨x', y'⟩⟩ hd; simp [descs] at hd
+    exact ⟨by grind, (x, y), x' - x, y' - y, by grind, by grind, .refl _⟩
   · rintro S ⟨ht, ⟨x, y⟩, a, b, hv, hx, hS⟩
     obtain ⟨⟨x', y'⟩, a', b', ha, hb, hr, hp⟩ := exists_canon x y a b hv
-    exact ⟨((x', y'), (a', b')), (mem_descs hm _ _ _ _).2 ⟨ha, hb, by grind, fun q hq => ht q ((hS.trans hp.symm).mem_iff.2 hq)⟩, hS.trans hp.symm⟩
-  · rintro ⟨⟨x, y⟩, ⟨a, b⟩⟩ hd ⟨⟨x', y'⟩, ⟨a', b'⟩⟩ hd' hP
-    have h := (mem_descs hm _ _ _ _).1 hd; have h' := (mem_descs hm _ _ _ _).1 hd'
-    grind [canon_unique h.1 h.2.1 h'.1 h'.2.1 hP]
+    have := fun q hq => ht q ((hS.trans hp.symm).mem_iff.2 hq)
+    exact ⟨((x', y'), (a' + x', b' + y')), by simp [descs, hm, side, corners] at this ⊢; grind, by simpa [side] using hS.trans hp.symm⟩
+  · rintro ⟨⟨x, y⟩, ⟨x', y'⟩⟩ hd ⟨⟨u, v⟩, ⟨u', v'⟩⟩ hd' hP
+    simp [descs] at hd hd'; have := canon_unique (by omega) (by omega) (by omega) (by omega) hP; simp at this; grind
   · rintro S T hST ⟨ht, p, a, b, hv, hx, hT⟩
     exact ⟨fun q hq => ht q (hST.mem_iff.1 hq), p, a, b, hv, hx, hST.trans hT⟩
 

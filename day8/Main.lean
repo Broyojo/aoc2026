@@ -21,26 +21,20 @@ def parse (s : String) : List Char × Nat × Nat :=
 /-! Steps only append, so every long-enough string gives the same password. -/
 
 theorem ext_prefix (seed) {n m} (h : n ≤ m) : ext seed n <+: ext seed m := by
-  induction h with
-  | refl => exact List.prefix_refl _
-  | step _ ih => exact ih.trans (List.prefix_append _ _)
-
-theorem ext_cmp (seed n m) : ext seed n <+: ext seed m ∨ ext seed m <+: ext seed n :=
-  (Nat.le_total n m).imp (ext_prefix seed) (ext_prefix seed)
+  induction h <;> grind [_root_.ext, step, List.prefix_append, List.IsPrefix.trans]
 
 theorem IsPassword.unique {seed st len w w'} (h : IsPassword seed st len w) (h' : IsPassword seed st len w') :
     w = w' := by
   obtain ⟨n, hn, rfl⟩ := h; obtain ⟨m, hm, rfl⟩ := h'
-  rcases ext_cmp seed n m with ⟨t, e⟩ | ⟨t, e⟩ <;> grind
+  rcases Nat.le_total n m with h | h <;> obtain ⟨t, e⟩ := ext_prefix seed h <;> grind
 
-/-! If the string ever stops growing, it never grows again. -/
+/-! A nonempty seed grows by at least one letter per step. -/
 
 theorem len_succ (seed n) : (ext seed (n + 1)).length = (ext seed n).length + min (n + 1) ((ext seed n).length - n) := by
   simp [ext, step]
 
-theorem stuck {seed n} (h : (ext seed n).length ≤ n) : ∀ m, (ext seed m).length ≤ (ext seed n).length
-  | 0 => (ext_prefix seed (Nat.zero_le n)).length_le
-  | m + 1 => if e : m + 1 ≤ n then (ext_prefix seed e).length_le else by have := stuck h m; rw [len_succ]; omega
+theorem grow {seed} (hs : seed ≠ []) (n) : n < (ext seed n).length := by
+  induction n <;> grind [len_succ, _root_.ext, List.length_pos_iff]
 
 /-! Letters one at a time: each appended letter is a copy of an earlier one. -/
 
@@ -49,7 +43,7 @@ def Letter (seed : List Char) (p : Nat) (c : Char) : Prop := ∃ n, (ext seed n)
 
 theorem letter_eq {seed p c c' n} (h : Letter seed p c) (h' : (ext seed n)[p]? = some c') : c = c' := by
   obtain ⟨m, hm⟩ := h
-  rcases ext_cmp seed m n with ⟨t, e⟩ | ⟨t, e⟩ <;> grind [List.getElem?_append_left]
+  rcases Nat.le_total m n with h | h <;> obtain ⟨t, e⟩ := ext_prefix seed h <;> grind [List.getElem?_append_left]
 
 theorem step_get {seed n p} (h1 : (ext seed n).length ≤ p) (h2 : p < (ext seed (n + 1)).length) :
     (ext seed (n + 1))[p]? = (ext seed n)[n + min (n + 1) ((ext seed n).length - n) - 1 - (p - (ext seed n).length)]? := by
@@ -57,48 +51,32 @@ theorem step_get {seed n p} (h1 : (ext seed n).length ≤ p) (h2 : p < (ext seed
   rw [List.getElem?_append_right h1, List.getElem?_reverse (by simp; omega), List.getElem?_take_of_lt (by simp; omega),
     List.getElem?_drop]; congr 1; simp; omega
 
-/-- The step whose copy covers `p` (with the length before it), or a proof the string never reaches `p`. -/
-def find (seed : List Char) (p n L : Nat) (hL : L = (ext seed n).length) (hp : L ≤ p) :
-    PSum (Σ' n L, L = (ext seed n).length ∧ L ≤ p ∧ p < (ext seed (n + 1)).length)
-      (∀ m, (ext seed m).length ≤ p) :=
-  if h : p < L + min (n + 1) (L - n) then .inl ⟨n, L, hL, hp, by rw [len_succ, ← hL]; omega⟩
-  else if hs : L ≤ n then .inr fun m => Nat.le_trans (stuck (hL ▸ hs) m) (hL ▸ hp)
-  else find seed p (n + 1) (L + min (n + 1) (L - n)) (by rw [len_succ, hL]) (by omega)
+/-- The step whose copy covers `p`, with the length before it. -/
+def find {seed : List Char} (hs : seed ≠ []) (p n L : Nat) (hL : L = (ext seed n).length) (hp : L ≤ p) :
+    Σ' n L, L = (ext seed n).length ∧ L ≤ p ∧ p < (ext seed (n + 1)).length :=
+  if h : p < L + min (n + 1) (L - n) then ⟨n, L, hL, hp, by rw [len_succ, ← hL]; omega⟩
+  else find hs p (n + 1) (L + min (n + 1) (L - n)) (by rw [len_succ, hL]) (by omega)
 termination_by p - L
+decreasing_by have := grow hs n; omega
 
-def letter (seed : List Char) (p : Nat) : PSum {c // Letter seed p c} (∀ m, (ext seed m).length ≤ p) :=
-  if h : p < seed.length then .inl ⟨seed[p], 0, by simp [ext, h]⟩ else
-  match find seed p 0 seed.length rfl (by omega) with
-  | .inr h => .inr h
-  | .inl ⟨n, L, hL, h1, h2⟩ =>
-    have : n + min (n + 1) (L - n) - 1 - (p - L) < p := by have := len_succ seed n; omega
-    match letter seed (n + min (n + 1) (L - n) - 1 - (p - L)) with
-    | .inr h => .inr fun m => absurd (h n) (by have := len_succ seed n; omega)
-    | .inl ⟨c, hc⟩ => .inl ⟨c, n + 1, by
-        subst hL; rw [step_get h1 h2]; have := len_succ seed n; have := fun c' => @letter_eq seed _ c c' n hc; grind⟩
+def letter {seed : List Char} (hs : seed ≠ []) (p : Nat) : {c // Letter seed p c} :=
+  if h : p < seed.length then ⟨seed[p], 0, by simp [ext, h]⟩ else
+  let ⟨n, L, hL, h1, h2⟩ := find hs p 0 seed.length rfl (by omega)
+  have := len_succ seed n
+  have : n + min (n + 1) (L - n) - 1 - (p - L) < p := by omega
+  let ⟨c, hc⟩ := letter hs (n + min (n + 1) (L - n) - 1 - (p - L))
+  ⟨c, n + 1, by subst hL; rw [step_get h1 h2]; have := fun c' => @letter_eq seed _ c c' n hc; grind⟩
 termination_by p
 
-/-- The `len` letters from `a`, or a proof the string never reaches them all. -/
-def word (seed : List Char) (a : Nat) : (len : Nat) →
-    PSum {w : List Char // w.length = len ∧ ∀ i c, w[i]? = some c → Letter seed (a + i) c}
-      (∀ m, (ext seed m).length < a + len)
-  | 0 => .inl ⟨[], rfl, by simp⟩
-  | len + 1 => match letter seed a, word seed (a + 1) len with
-    | .inl ⟨c, hc⟩, .inl ⟨w, hl, hw⟩ => .inl ⟨c :: w, by simp [hl], fun i d h => by cases i <;> grind⟩
-    | .inr h, _ => .inr fun m => by have := h m; omega
-    | _, .inr h => .inr fun m => by have := h m; omega
-
-/-- The password with its proof, or a proof that the string never gets long enough. -/
+/-- The password with its proof, or a proof that the string never gets long enough (only from an empty seed). -/
 def solve (seed : List Char) (st len : Nat) : PSum {w // IsPassword seed st len w} (∀ w, ¬ IsPassword seed st len w) :=
-  have reach : PSum {n // st - 1 + len ≤ (ext seed n).length} (∀ m, (ext seed m).length < st - 1 + len) :=
-    if h0 : st - 1 + len ≤ seed.length then .inl ⟨0, h0⟩ else match find seed (st - 1 + len - 1) 0 seed.length rfl (by omega) with
-    | .inl ⟨n, _, _, _, h⟩ => .inl ⟨n + 1, by omega⟩
-    | .inr h => .inr fun m => by have := h m; omega
-  match reach, word seed (st - 1) len with
-  | .inr h, _ => .inr fun _ ⟨n, hn, _⟩ => absurd hn (by have := h n; omega)
-  | _, .inr h => .inr fun _ ⟨n, hn, _⟩ => absurd hn (by have := h n; omega)
-  | .inl ⟨n, hn⟩, .inl ⟨w, hl, hw⟩ => .inl ⟨w, n, hn, List.ext_getElem? fun i => by
-      have := fun c c' (h : w[i]? = some c) => letter_eq (n := n) (c' := c') (hw i c h); grind⟩
+  if hs : seed = [] then
+    have e n : ext seed n = [] := by subst hs; induction n <;> simp_all [ext, step]
+    if h : st - 1 + len = 0 then .inl ⟨[], 0, by simp [e, h]⟩ else .inr fun _ ⟨n, hn, _⟩ => by simp [e] at hn; omega
+  else
+  have := grow hs (st - 1 + len)
+  .inl ⟨(List.range len).map fun i => (letter hs (st - 1 + i)).1, st - 1 + len, by omega, List.ext_getElem? fun i => by
+    have := fun c' => letter_eq (n := st - 1 + len) (c' := c') (letter hs (st - 1 + i)).2; grind⟩
 
 def answer (s : String) (shift : Nat) : String :=
   let (seed, st, len) := parse s

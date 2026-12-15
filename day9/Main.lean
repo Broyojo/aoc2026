@@ -83,15 +83,13 @@ def dom0 (g : Grid) (p : Pos) : List Char := ((g.getI? p).map fun c => shapes.fi
 
 def look (g : Grid) (st : St) (p : Pos) : List Char := st.getD p (dom0 g p)
 
-theorem look_ins (g st p x q) : look g (st.insert p x) q = if p = q then x else look g st q := by
-  simp [look, Std.HashMap.getD_insert]
+theorem look_ins (g st p x q) : look g (st.insert p x) q = if p = q then x else look g st q := by simp [look, Std.HashMap.getD_insert]
 
 theorem allowed_dom0 {g p s} : s ∈ dom0 g p ↔ Allowed g p s := by unfold dom0 Allowed; cases g.getI? p <;> simp
 
 theorem cell_iff {g p} : p ∈ cells g ↔ isOpen g p = true := Grid.mem_cells ..
 
-theorem cell_of_allowed {g p s} (h : Allowed g p s) : p ∈ cells g := by
-  rcases h with ⟨hs, e | e⟩ <;> simp [cell_iff, isOpen, e]; simp [shapes] at hs; grind
+theorem cell_of_allowed {g p s} (h : Allowed g p s) : p ∈ cells g := by simp [Allowed, cell_iff, isOpen, shapes] at *; grind
 
 /-- Each neighbour still has a shape agreeing with `s` (or is a wall and `s` doesn't point there). -/
 def ok (g : Grid) (st : St) (p : Pos) (s : Char) : Bool := dirs.all fun d =>
@@ -100,54 +98,24 @@ def ok (g : Grid) (st : St) (p : Pos) (s : Char) : Bool := dirs.all fun d =>
 
 def I (g : Grid) (st : St) : Prop := ∀ p, ∀ s ∈ look g st p, Allowed g p s
 
-theorem I_ins {g st p x} (hI : I g st) (h : ∀ s ∈ x, s ∈ look g st p) : I g (st.insert p x) := fun r s hs => by
-  rw [look_ins] at hs; split at hs <;> grind [I]
+theorem I_ins {g st p x} (hI : I g st) (h : ∀ s ∈ x, s ∈ look g st p) : I g (st.insert p x) := fun r s hs => by grind [I, look_ins]
 
-theorem mv_back {p d} (hd : d ∈ dirs) : neg d ∈ dirs ∧ mv (mv p d) (neg d) = p := by
-  simp [dirs] at hd; rcases hd with rfl | rfl | rfl | rfl <;> simp [mv, neg, dirs, Prod.ext_iff] <;> omega
-theorem arms_dirs {s d} (h : d ∈ arms s) : d ∈ dirs := by
-  unfold arms at h; split at h <;> simp [dirs] at h ⊢ <;> rcases h with rfl | rfl <;> simp
+theorem mv_back {p d} (hd : d ∈ dirs) : neg d ∈ dirs ∧ mv (mv p d) (neg d) = p := by simp [dirs, mv, neg] at *; grind
+theorem arms_dirs {s d} (h : d ∈ arms s) : d ∈ dirs := by unfold arms at h; split at h <;> simp [dirs] at * <;> grind
 
 /-- Changing tile `p` doesn't change `ok` anywhere except next to `p`. -/
 theorem ok_ins {g st p x r s} (hr : r ∉ dirs.map (mv p)) : ok g (st.insert p x) r s = ok g st r s := by
-  unfold ok; rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]; simp only [List.mem_map] at hr
-  exact forall_congr' fun d => imp_congr_right fun hd => by have := mv_back (p := r) hd; simp only [look_ins]; grind
+  unfold ok; rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]; simp only [List.mem_map, look_ins] at hr ⊢; grind [mv_back]
 
 def size (g : Grid) (st : St) : Nat := ((cells g).map fun p => (look g st p).length).sum
 
 theorem sum_le {α} (l : List α) (f g : α → Nat) (h : ∀ x ∈ l, f x ≤ g x) :
-    (l.map f).sum ≤ (l.map g).sum ∧ ((∃ x ∈ l, f x < g x) → (l.map f).sum < (l.map g).sum) := by
-  induction l with
-  | nil => simp
-  | cons a l ih =>
-    have := h a (by simp); have := ih fun y hy => h y (by simp [hy]); simp only [List.map_cons, List.sum_cons]
-    exact ⟨by omega, fun ⟨x, hx, hl⟩ => by rcases List.mem_cons.1 hx with rfl | hx; omega; have := this.2 ⟨x, hx, hl⟩; omega⟩
+    (l.map f).sum ≤ (l.map g).sum ∧ ((∃ x ∈ l, f x < g x) → (l.map f).sum < (l.map g).sum) := by induction l <;> simp_all <;> grind
 
 theorem size_lt {g st p x} (hp : p ∈ cells g) (h : x.length < (look g st p).length) : size g (st.insert p x) < size g st :=
   (sum_le _ _ _ fun q _ => by rw [look_ins]; split <;> simp_all; omega).2 ⟨p, hp, by simp [look_ins, h]⟩
 
 def Closed (g : Grid) (st : St) : Prop := ∀ p ∈ cells g, ∀ s ∈ look g st p, ok g st p s = true
-
-/-- Narrow tiles from the worklist `q` until every tile is `ok`. Any property `P` kept by one narrowing
-holds at the end. Also returns the changed tiles. -/
-def prop (g : Grid) (P : St → Prop) (hP : ∀ st p, P st → P (st.insert p ((look g st p).filter (ok g st p))))
-    (st : St) (q ch : List Pos) (hI : I g st) (h : P st) (hc : ∀ p ∈ cells g, p ∉ q → ∀ s ∈ look g st p, ok g st p s) :
-    {r : St × List Pos // I g r.1 ∧ P r.1 ∧ Closed g r.1} :=
-  match q with
-  | [] => ⟨(st, ch), hI, h, fun p hp => hc p hp (by simp)⟩
-  | p :: q =>
-    if hx : ((look g st p).filter (ok g st p)).length < (look g st p).length then
-      prop g P hP (st.insert p ((look g st p).filter (ok g st p))) (dirs.map (mv p) ++ q) (p :: ch)
-        (I_ins hI fun _ h => (List.mem_filter.1 h).1) (hP st p h) fun r hr hq s hs => by
-          simp only [List.mem_append, not_or] at hq; rw [ok_ins hq.1]; rw [look_ins] at hs; split at hs <;> grind
-    else prop g P hP st q ch hI h fun r hr hq s hs => by
-      by_cases e : r = p; rotate_left; grind
-      subst e; exact Classical.byContradiction fun hn => hx (List.length_filter_lt_length_iff_exists.2 ⟨s, hs, by simpa using hn⟩)
-termination_by (size g st, q.length)
-decreasing_by
-  · obtain ⟨s, hs, -⟩ := List.length_filter_lt_length_iff_exists.1 hx
-    exact Prod.Lex.left _ _ (size_lt (cell_of_allowed (hI _ _ hs)) hx)
-  · exact Prod.Lex.right _ (by simp)
 
 /-! Part 1: what the worklist leaves is exactly what `Excl` doesn't rule out. -/
 
@@ -157,38 +125,51 @@ theorem good_step {g st} (h : Good g st) (p) : Good g (st.insert p ((look g st p
   intro r s hs hn; by_cases hm : s ∈ look g st r; rotate_left; exact h r s hs hm
   rw [look_ins] at hn; split at hn; rotate_left; exact absurd hm hn
   subst_vars; obtain ⟨d, hd, hf⟩ := List.all_eq_false.1 (show ok g st r s = false by simpa [hm] using hn)
-  split at hf
-  · exact .nbr hd ‹_› fun t ht ha => h _ t ht fun tm => by grind
-  · exact .wall hd (by simpa using hf) (by simp_all)
+  split at hf; exact .nbr hd ‹_› fun t ht ha => h _ t ht fun tm => by grind
+  exact .wall hd (by simpa using hf) (by simp_all)
 
 theorem complete {g st} (hI : I g st) (cl : Closed g st) {p s} (h : Excl g p s) : s ∉ look g st p := by
-  induction h with
-  | @wall p s d hd | @nbr p s d hd =>
+  induction h with | @wall p s d hd | @nbr p s d hd =>
     intro hs; have := List.all_eq_true.1 (cl p (cell_of_allowed (hI _ _ hs)) s hs) d hd; grind [I, List.any_eq_true]
 
 /-- Valid repairs fit the shape lists. -/
 def Fits (g : Grid) (st : St) (f : Pos → Char) : Prop := ∀ p ∈ cells g, f p ∈ look g st p
 
-theorem fits_step {g f st} (hv : Valid g f) (h : Fits g st f) (p) : Fits g (st.insert p ((look g st p).filter (ok g st p))) f :=
-  fun r hr => by
+theorem fits_step {g f st} (hv : Valid g f) (h : Fits g st f) (p) : Fits g (st.insert p ((look g st p).filter (ok g st p))) f := fun r hr => by
     rw [look_ins]; split; rotate_left; exact h r hr
-    subst_vars; refine List.mem_filter.2 ⟨h _ hr, List.all_eq_true.2 fun d hd => ?_⟩; have := (hv.1 r hr).2 d hd
-    split <;> grind [cell_iff, Fits]
+    subst_vars; refine List.mem_filter.2 ⟨h _ hr, List.all_eq_true.2 fun d hd => ?_⟩; have := (hv.1 r hr).2 d hd; split <;> grind [cell_iff, Fits]
+
+/-- Narrow tiles from the worklist `q` until every tile is `ok`. Shrinks the lists, keeps every fitting repair
+and `Good`. Also returns the changed tiles. -/
+def prop (g : Grid) (st : St) (q ch : List Pos) (hI : I g st) (hc : ∀ p ∈ cells g, p ∉ q → ∀ s ∈ look g st p, ok g st p s) :
+    {r : St × List Pos // I g r.1 ∧ Closed g r.1 ∧ size g r.1 ≤ size g st ∧ (∀ f, Valid g f → Fits g st f → Fits g r.1 f) ∧
+      (Good g st → Good g r.1)} :=
+  match q with
+  | [] => ⟨(st, ch), hI, fun p hp => hc p hp (by simp), Nat.le_refl _, fun _ _ h => h, id⟩
+  | p :: q =>
+    if hx : ((look g st p).filter (ok g st p)).length < (look g st p).length then
+      let ⟨r, h1, h2, h3, h4, h5⟩ := prop g (st.insert p ((look g st p).filter (ok g st p))) (dirs.map (mv p) ++ q) (p :: ch)
+        (I_ins hI fun _ h => (List.mem_filter.1 h).1) fun r hr hq s hs => by
+          simp only [List.mem_append, not_or] at hq; rw [ok_ins hq.1]; rw [look_ins] at hs; split at hs <;> grind
+      ⟨r, h1, h2, Nat.le_trans h3 (sum_le _ _ _ fun q _ => by rw [look_ins]; split <;> simp_all [List.length_filter_le]).1,
+        fun f hv hf => h4 f hv (fits_step hv hf p), fun h => h5 (good_step h p)⟩
+    else prop g st q ch hI fun r hr hq s hs => by by_cases e : r = p; subst e; all_goals grind [List.length_filter_eq_length_iff]
+termination_by (size g st, q.length)
+decreasing_by
+  · obtain ⟨s, hs, -⟩ := List.length_filter_lt_length_iff_exists.1 hx; exact Prod.Lex.left _ _ (size_lt (cell_of_allowed (hI _ _ hs)) hx)
+  · exact Prod.Lex.right _ (by simp)
 
 /-- The worklist run from the sketch, with the facts both parts need. -/
 def root (g : Grid) : {st : St // I g st ∧ Good g st ∧ (∀ f, Valid g f → Fits g st f) ∧ Closed g st} :=
-  let ⟨(st, _), hI, ⟨hG, hF⟩, hc⟩ := prop g (fun st => Good g st ∧ ∀ f, Valid g f → Fits g st f)
-    (fun st p h => ⟨good_step h.1 p, fun f hv => fits_step hv (h.2 f hv) p⟩) ∅ (cells g) [] (fun p s h => allowed_dom0.1 (by simpa [look] using h))
-    ⟨fun p s hs hn => absurd (allowed_dom0.2 hs) (by simpa [look] using hn),
-     fun f hv p hp => by simpa [look] using allowed_dom0.2 (hv.1 p hp).1⟩ (fun p hp hq => absurd hp hq)
-  ⟨st, hI, hG, hF, hc⟩
+  let ⟨(st, _), hI, hc, _, hF, hG⟩ := prop g ∅ (cells g) [] (fun p s h => allowed_dom0.1 (by simpa [look] using h)) (fun p hp hq => absurd hp hq)
+  ⟨st, hI, hG fun p s hs hn => absurd (allowed_dom0.2 hs) (by simpa [look] using hn),
+    fun f hv => hF f hv fun p hp => by simpa [look] using allowed_dom0.2 (hv.1 p hp).1, hc⟩
 
 def solve (g : Grid) : {v // Total g v} :=
   let ⟨st, hI, hG, _, cl⟩ := root g
-  let f := fun p => match look g st p with | s :: l => if l.all (· == s) then some s else none | [] => none
+  let f := fun p => (look g st p).head?.filter fun s => (look g st p).all (· == s)
   ⟨value g f, f, fun p _ s => by
-    have : f p = some s ↔ s ∈ look g st p ∧ ∀ x ∈ look g st p, x = s := by simp only [f]; split <;> simp_all <;> grind
-    rw [this]; have := @complete _ _ hI cl p; unfold Known Good I at *; grind, rfl⟩
+    have := @complete _ _ hI cl p; unfold Known Good I at *; cases h : look g st p <;> simp_all [f] <;> grind, rfl⟩
 
 /-! Part 2. A walk along tiles with one shape left finds the loop through them; if it closes before
 covering every tile, no repair fits (`covers`). -/
@@ -196,8 +177,7 @@ covering every tile, no repair fits (`covers`). -/
 def one (g : Grid) (st : St) (p : Pos) : Char := (look g st p).headD ' '
 abbrev Single (g : Grid) (st : St) (p : Pos) : Prop := look g st p = [one g st p]
 
-theorem Reach.trans {f p q r} (h : Reach f p q) (h' : Reach f q r) : Reach f p r := by
-  induction h <;> grind [Reach.step]
+theorem Reach.trans {f p q r} (h : Reach f p q) (h' : Reach f q r) : Reach f p r := by induction h <;> grind [Reach.step]
 
 /-- What the walk has seen (`S`) and still has to visit (`stk`). -/
 def CInv (g : Grid) (st : St) (p0 : Pos) (stk : List Pos) (S : Std.HashSet Pos) : Prop :=
@@ -212,14 +192,12 @@ def comp (g : Grid) (st : St) (hc : Closed g st) (p0 : Pos) (stk : List Pos) (S 
   match stk with
   | [] => .inl ⟨S, h⟩
   | x :: stk =>
-    if hx : x ∈ S then comp g st hc p0 stk S (by simp only [CInv, List.mem_cons] at h ⊢; grind)
+    if hx : x ∈ S then comp g st hc p0 stk S (by grind [CInv])
     else if hs : Single g st x then
       comp g st hc p0 ((arms (one g st x)).map (mv x) ++ stk) (S.insert x) (by
-        have hm : ∀ d ∈ arms (one g st x), mv x d ∈ cells g := fun d hd => by
-          have := List.all_eq_true.1 (hc x (h.1 x (by simp)).1 (one g st x) (by rw [hs]; simp)) d (arms_dirs hd)
-          rw [cell_iff]; split at this <;> simp_all
+        have := List.all_eq_true.1 (hc x (h.1 x (by simp)).1 (one g st x) (by rw [hs]; simp))
         simp only [CInv, Std.HashSet.mem_insert, beq_iff_eq, List.mem_append, List.mem_map, List.mem_cons] at h ⊢
-        grind [Reach.step, Reach.refl, Reach.trans])
+        grind [Reach.step, Reach.refl, Reach.trans, arms_dirs, cell_iff])
     else .inr ⟨x, (h.1 x (by simp)).1, hs⟩
 termination_by (((cells g).map fun y => if y ∈ S then 0 else 1).sum, stk.length)
 decreasing_by
@@ -228,81 +206,62 @@ decreasing_by
 
 /-- A closed walk covers every tile, if any repair fits. -/
 theorem covers {g st p0 S f} (h : CInv g st p0 [] S) (hv : Valid g f) (hf : Fits g st f) : ∀ x ∈ cells g, x ∈ S := by
-  obtain ⟨h1, h2, h4⟩ := h; simp only [List.not_mem_nil, or_false] at h1 h2 h4
-  have : ∀ x y, Reach f x y → x ∈ S → y ∈ S := fun x y hr => by induction hr <;> grind [Fits]
-  exact fun y hy => this _ _ (hv.2 p0 (h1 p0 h2).1 y hy) h2
+  have : ∀ x y, Reach f x y → x ∈ S → y ∈ S := fun x y hr => by induction hr <;> grind [Fits, CInv]
+  exact fun y hy => this _ _ (hv.2 p0 (by grind [CInv]) y hy) (by grind [CInv])
 
-/-- Walk from each changed tile with one shape left; a walk that closes early shows no repair fits. -/
-def prune (g : Grid) (st : St) (hI : I g st) (hc : Closed g st) (C) (hC : C = cells g) : List Pos → Option (PLift (∀ f, Valid g f → ¬ Fits g st f))
-  | [] => none
+/-- The print times of some valid repairs, including every one that fits `st`. -/
+abbrev Res (g st) := {L : List Nat // (∀ v ∈ L, ∃ f, Valid g f ∧ value g (some ∘ f) = v) ∧ ∀ f, Valid g f → Fits g st f → value g (some ∘ f) ∈ L}
+
+/-- Walks from each changed tile in `ch` (a loop closing early shows no repair fits), then branches on the
+first tile not down to one shape. -/
+def search (g : Grid) (C : List Pos) (hC : C = cells g) (st : St) (hI : I g st) (hc : Closed g st) (ch : List Pos) : Res g st :=
+  match ch with
   | x :: xs =>
     if hs : Single g st x then
       match comp g st hc x [x] ∅ (start (cell_of_allowed (hI x (one g st x) (by rw [hs]; simp)))) with
-      | .inl ⟨S, hS⟩ => if hall : ∀ y ∈ C, y ∈ S then none else some ⟨fun f hv hf => hall (hC ▸ covers hS hv hf)⟩
-      | .inr _ => prune g st hI hc C hC xs
-    else prune g st hI hc C hC xs
-
-/-- Every valid repair that fits the shape lists agrees on the board with one in the returned list,
-and every one returned is valid. Branches on the first tile not down to one shape. -/
-def search (g : Grid) (C : List Pos) (hC : C = cells g) (st : St) (hI : I g st) (hc : Closed g st) (ch : List Pos) :
-    {L : List (Pos → Char) // (∀ f ∈ L, Valid g f) ∧ ∀ f, Valid g f → Fits g st f → ∃ f' ∈ L, ∀ p ∈ cells g, f p = f' p} :=
-  match prune g st hI hc C hC ch with
-  | some ⟨h⟩ => ⟨[], by simp, fun f hv hf => absurd hf (h f hv)⟩
-  | none =>
+      | .inl ⟨S, hS⟩ =>
+        if hall : ∀ y ∈ C, y ∈ S then search g C hC st hI hc xs else ⟨[], by simp, fun f _ _ => (hall (hC ▸ covers hS ‹_› ‹_›)).elim⟩
+      | .inr _ => search g C hC st hI hc xs
+    else search g C hC st hI hc xs
+  | [] =>
   match hp : C.find? fun p => (look g st p).length != 1 with
   | some p =>
     have hpc : p ∈ cells g := hC ▸ List.mem_of_find?_eq_some hp
-    let child (s : {s // s ∈ look g st p}) : {L : List (Pos → Char) // (∀ f ∈ L, Valid g f) ∧
-        ∀ f, Valid g f → Fits g (st.insert p [s.1]) f → ∃ f' ∈ L, ∀ q ∈ cells g, f q = f' q} :=
-      let ⟨(st', ch'), hI', hP, hc'⟩ := prop g
-        (fun t => size g t ≤ size g (st.insert p [s.1]) ∧ ∀ f, Valid g f → Fits g (st.insert p [s.1]) f → Fits g t f)
-        (fun t r h => ⟨Nat.le_trans (sum_le _ _ _ fun q _ => by rw [look_ins]; split <;> simp_all [List.length_filter_le]).1 h.1,
-          fun f hv hf => fits_step hv (h.2 f hv hf) r⟩)
-        (st.insert p [s.1]) (dirs.map (mv p)) [p] (I_ins hI (by simp [s.2])) ⟨Nat.le_refl _, fun _ _ h => h⟩
+    let child (s : {s // s ∈ look g st p}) : Res g (st.insert p [s.1]) :=
+      let ⟨(st', ch'), hI', hc', hP, hF, _⟩ := prop g (st.insert p [s.1]) (dirs.map (mv p)) [p] (I_ins hI (by simp [s.2]))
         (fun r hr hq t ht => by rw [ok_ins hq]; rw [look_ins] at ht; split at ht <;> grind [Closed])
-      have : size g st' < size g st := Nat.lt_of_le_of_lt hP.1 (size_lt hpc (by
+      have : size g st' < size g st := Nat.lt_of_le_of_lt hP (size_lt hpc (by
         have := List.length_pos_of_mem s.2; have := List.find?_some hp; simp_all; omega))
-      let ⟨L, h1, h2⟩ := search g C hC st' hI' hc' ch'
-      ⟨L, h1, fun f hv hf => h2 f hv (hP.2 f hv hf)⟩
-    ⟨(look g st p).attach.flatMap fun s => (child s).1, fun f hf => by
-      obtain ⟨s, -, hs⟩ := List.mem_flatMap.1 hf; exact (child s).2.1 f hs, fun f hv hf => by
-      obtain ⟨f', hf', e⟩ := (child ⟨f p, hf p hpc⟩).2.2 f hv fun r hr => by rw [look_ins]; split <;> simp_all [hf r hr]
-      exact ⟨f', List.mem_flatMap.2 ⟨_, List.mem_attach _ _, hf'⟩, e⟩⟩
+      let ⟨L, h1, h2⟩ := search g C hC st' hI' hc' ch'; ⟨L, h1, fun f hv hf => h2 f hv (hF f hv hf)⟩
+    ⟨(look g st p).attach.flatMap fun s => (child s).1, fun v hv => by
+      obtain ⟨s, -, hs⟩ := List.mem_flatMap.1 hv; exact (child s).2.1 v hs, fun f hv hf => List.mem_flatMap.2 ⟨_, List.mem_attach _ _,
+      (child ⟨f p, hf p hpc⟩).2.2 f hv fun r hr => by rw [look_ins]; split <;> simp_all [hf r hr]⟩⟩
   | none =>
-    have hsing : ∀ q ∈ cells g, Single g st q := fun q hq => by
-      obtain ⟨a, e⟩ := List.length_eq_one_iff.1 (by simpa using List.find?_eq_none.1 hp q (hC ▸ hq)); simp only [Single, one, e]; rfl
-    have loc : ∀ p ∈ cells g, ∀ d ∈ dirs, (d ∈ arms (one g st p) ↔ isOpen g (mv p d) = true ∧ neg d ∈ arms (one g st (mv p d))) :=
-      fun p hp d hd => by
-        have h := List.all_eq_true.1 (hc p hp (one g st p) (by rw [hsing p hp]; simp)) d hd; have := hsing (mv p d)
-        split at h <;> grind [cell_iff]
-    match h0 : C with
-    | [] => ⟨[one g st], by simp [Valid, ← hC], fun f _ _ => ⟨one g st, by simp [← hC]⟩⟩
-    | p0 :: _ =>
-      have hp0 : p0 ∈ cells g := hC ▸ List.mem_cons_self
-      match comp g st hc p0 [p0] ∅ (start hp0) with
-      | .inr ⟨x, hx, hn⟩ => absurd (hsing x hx) hn
-      | .inl ⟨S, hS⟩ =>
-        if hall : ∀ x ∈ cells g, x ∈ S then
-          have back : ∀ x y, x ∈ cells g → Reach (one g st) x y → Reach (one g st) y x := fun x y hx hr => by
-            induction hr <;> grind [mv_back, arms_dirs, cell_iff, Reach.trans, Reach.step, Reach.refl]
-          ⟨[one g st], fun f hf => by
-            simp at hf; subst hf; have := hS.1
-            exact ⟨fun p hp => ⟨hI p _ (by rw [hsing p hp]; simp), loc p hp⟩, fun p hp q hq => by grind [Reach.trans]⟩,
-           fun f _ hf => ⟨one g st, by simp, fun p hp => by simpa [hsing p hp] using hf p hp⟩⟩
-        else ⟨[], by simp, fun f hv hf => (hall (covers hS hv hf)).elim⟩
-termination_by size g st
+    if h0 : cells g = [] then ⟨[0], by simp_all [Valid, value], by simp_all [value]⟩ else
+    match comp g st hc _ [_] ∅ (start (List.head_mem h0)) with
+    | .inr ⟨x, hx, hn⟩ => absurd (List.find?_eq_none.1 hp x (hC ▸ hx)) (by simp [List.length_eq_one_iff]; grind [one])
+    | .inl ⟨S, hS⟩ =>
+      if hall : ∀ x ∈ cells g, x ∈ S then
+        have hsing : ∀ q ∈ cells g, Single g st q := fun q hq => (hS.2.2 q (hall q hq)).1
+        have loc : ∀ p ∈ cells g, ∀ d ∈ dirs, (d ∈ arms (one g st p) ↔ isOpen g (mv p d) ∧ neg d ∈ arms (one g st (mv p d))) :=
+          fun p hp d hd => by
+            have h := List.all_eq_true.1 (hc p hp (one g st p) (by simp [hsing p hp])) d hd; have := hsing (mv p d); split at h <;> grind [cell_iff]
+        have back : ∀ x y, x ∈ cells g → Reach (one g st) x y → Reach (one g st) y x := fun x y hx hr => by
+          induction hr <;> grind [mv_back, arms_dirs, cell_iff, Reach.trans, Reach.step, Reach.refl]
+        ⟨[value g (some ∘ one g st)], fun v hv => ⟨one g st, ⟨fun p hp => ⟨hI p _ (by rw [hsing p hp]; simp), loc p hp⟩,
+          fun p hp q hq => by have := hS.1; grind [Reach.trans, List.head_mem]⟩, (List.mem_singleton.1 hv).symm⟩,
+         fun f _ hf => List.mem_singleton.2 (congrArg List.sum (List.map_congr_left fun p hp => by have := hf p hp; simp_all))⟩
+      else ⟨[], by simp, fun f hv hf => (hall (covers hS hv hf)).elim⟩
+termination_by (size g st, ch.length)
 
 /-- The print time of the full repair, with its proof; or a proof that no single answer exists. -/
 def solve2 (g : Grid) : PSum {v // Repair g v} (∀ v, ¬ Repair g v) :=
   let ⟨st, hI, _, hF, hc⟩ := root g
   match search g (cells g) rfl st hI hc [] with
   | ⟨[], _, h2⟩ => .inr fun _ ⟨⟨f, hv⟩, _⟩ => by simpa using h2 f hv (hF f hv)
-  | ⟨f :: L, h1, h2⟩ =>
-    if he : ∀ f' ∈ f :: L, value g (some ∘ f') = value g (some ∘ f) then
-      .inl ⟨value g (some ∘ f), ⟨f, h1 f (by simp)⟩, fun f'' hv => by
-        obtain ⟨f', hf', e⟩ := h2 f'' hv (hF f'' hv)
-        rw [← he f' hf']; exact congrArg List.sum (List.map_congr_left fun p hp => by simp [e p hp])⟩
-    else .inr fun v ⟨_, hv⟩ => he fun f' hf' => by rw [hv f' (h1 f' hf'), hv f (h1 f (by simp))]
+  | ⟨v :: L, h1, h2⟩ =>
+    if he : ∀ w ∈ L, w = v then .inl ⟨v, (h1 v (by simp)).imp fun _ h => h.1, fun f hv => by grind [h2 f hv (hF f hv)]⟩
+    else .inr fun w ⟨_, hw⟩ => he fun u hu => by have := h1 u (by simp [hu]); have := h1 v (by simp); grind
 
 def answer2 (g : Grid) : String := match solve2 g with | .inl ⟨v, _⟩ => toString v | .inr _ => "none"
 

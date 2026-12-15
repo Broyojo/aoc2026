@@ -91,15 +91,6 @@ def rings (G : Graph) : Nat → List Nat → List Nat → List (List Nat)
 /-- The rings around `c`, enough to reach every light. -/
 def ringsFrom (G : Graph) (c : Nat) : List (List Nat) := rings G (2 * (dedup (ids G)).length) [] [c]
 
-theorem toward {G x y k pos} (hP : Placed G x y k pos) {u P s} (hu : u ∈ ids G) (hPs : InSq x y k P)
-    (h : dist (pos u) P = s + 1) : ∃ w ∈ ids G, dist (pos w) P = s ∧ Adj G w u := by
-  have hu' := hP.1 u hu
-  rcases hpu : pos u with ⟨a, b⟩; rcases P with ⟨c, d⟩; rw [hpu] at h hu'
-  obtain ⟨q, hq, hqs, hq1⟩ : ∃ q : Int × Int, InSq x y k q ∧ dist q (c, d) = s ∧ dist q (a, b) = 1 := by
-    refine if _ : a < c then ⟨(a + 1, b), ?_⟩ else if _ : c < a then ⟨(a - 1, b), ?_⟩
-      else if _ : b < d then ⟨(a, b + 1), ?_⟩ else ⟨(a, b - 1), ?_⟩ <;> simp only [dist, InSq] at * <;> omega
-  obtain ⟨w, hw, rfl⟩ := hP.2.2.1 q hq; exact ⟨w, hw, hqs, (hP.2.2.2 w hw u hu).2 (hpu ▸ hq1)⟩
-
 theorem rings_spec {G x y k pos} (hP : Placed G x y k pos) {P} (hPs : InSq x y k P) {v} (hv : v ∈ ids G) :
     ∀ n s i prev cur, (∀ u, u ∈ prev ↔ u ∈ ids G ∧ dist (pos u) P + 1 = s) →
       (∀ u, u ∈ cur ↔ u ∈ ids G ∧ dist (pos u) P = s) → dist (pos v) P = s + i → i < n →
@@ -116,7 +107,11 @@ theorem rings_spec {G x y k pos} (hP : Placed G x y k pos) {P} (hPs : InSq x y k
       · rintro ⟨⟨w, ⟨hw, hws⟩, ha⟩, h1, h2⟩
         have hu := (mem_ids_of_adj ha).2; have := (hP.2.2.2 w hw u hu).1 ha; simp only [dist] at *; grind
       · rintro ⟨hu, hd⟩
-        obtain ⟨w, hw, hws, ha⟩ := toward hP hu hPs (s := s) (by omega); grind
+        obtain ⟨q, hq, hqs, hq1⟩ : ∃ q : Int × Int, InSq x y k q ∧ dist q P = s ∧ dist q (pos u) = 1 := by
+          have hu' := hP.1 u hu; rcases hpu : pos u with ⟨a, b⟩; rcases P with ⟨c, d⟩; rw [hpu] at hd hu'
+          refine if _ : a < c then ⟨(a + 1, b), ?_⟩ else if _ : c < a then ⟨(a - 1, b), ?_⟩
+            else if _ : b < d then ⟨(a, b + 1), ?_⟩ else ⟨(a, b - 1), ?_⟩ <;> simp only [dist, InSq] at * <;> omega
+        obtain ⟨w, hw, rfl⟩ := hP.2.2.1 q hq; have := (hP.2.2.2 w hw u hu).2 hq1; grind
 
 theorem ringsFrom_spec {G x y k pos} (hP : Placed G x y k pos) {c v} (hc : c ∈ ids G) (hv : v ∈ ids G) :
     (ringsFrom G c).findIdx (v ∈ ·) = dist (pos v) (pos c) := by
@@ -134,34 +129,20 @@ def turn (o : Bool × Bool × Bool) (p : Int × Int) : Int × Int :=
   let q := if o.1 then (p.2, p.1) else p
   (if o.2.1 then -q.1 else q.1, if o.2.2 then -q.2 else q.2)
 
-def turns : List (Bool × Bool × Bool) :=
-  [false, true].flatMap fun a => [false, true].flatMap fun b => [false, true].map fun c => (a, b, c)
-
+def turns : List (Bool × Bool × Bool) := [false, true].flatMap fun a => [false, true].flatMap fun b => [false, true].map fun c => (a, b, c)
 def add (p q : Int × Int) : Int × Int := (p.1 + q.1, p.2 + q.2)
 def sub (p q : Int × Int) : Int × Int := (p.1 - q.1, p.2 - q.2)
 
-theorem turn_sub (o) (p q : Int × Int) : turn o (sub p q) = sub (turn o p) (turn o q) := by
-  obtain ⟨a, b, c⟩ := o; cases a <;> cases b <;> cases c <;> simp [turn, sub] <;> omega
-
-/-- A turn is fixed by where it sends two vectors not both on one row, column or diagonal line. -/
-theorem turn_eq {o o' : Bool × Bool × Bool} {u w : Int × Int}
-    (hs : ¬((turn o u).1 = 0 ∧ (turn o w).1 = 0) ∧ ¬((turn o u).2 = 0 ∧ (turn o w).2 = 0) ∧
-      ¬((turn o u).1 = (turn o u).2 ∧ (turn o w).1 = (turn o w).2) ∧ ¬((turn o u).1 = -(turn o u).2 ∧ (turn o w).1 = -(turn o w).2))
-    (hu : turn o u = turn o' u) (hw : turn o w = turn o' w) : o = o' := by
-  obtain ⟨a, b, c⟩ := o; obtain ⟨a', b', c'⟩ := o'; obtain ⟨u1, u2⟩ := u; obtain ⟨w1, w2⟩ := w
-  cases a <;> cases b <;> cases c <;> cases a' <;> cases b' <;> cases c' <;> simp [turn, Prod.ext_iff] at * <;> omega
-
-/-- Two turned and shifted copies that agree on three spread points agree everywhere. -/
+/-- Two turned and shifted copies that agree on three spread points agree everywhere (the turns are equal). -/
 theorem agree {o o' : Bool × Bool × Bool} {d d' l1 l2 l3 : Int × Int} (l : Int × Int)
     (hs : Spread (add d (turn o l1)) (add d (turn o l2)) (add d (turn o l3))) (h1 : add d (turn o l1) = add d' (turn o' l1))
     (h2 : add d (turn o l2) = add d' (turn o' l2)) (h3 : add d (turn o l3) = add d' (turn o' l3)) :
     add d (turn o l) = add d' (turn o' l) := by
-  have e : ∀ i j, add d (turn o i) = add d' (turn o' i) → add d (turn o j) = add d' (turn o' j) →
-      turn o (sub j i) = turn o' (sub j i) := fun i j hi hj => by
-    rw [turn_sub, turn_sub]; simp only [add, sub, Prod.mk.injEq] at *; omega
-  have := turn_eq (u := sub l2 l1) (w := sub l3 l1) (by rw [turn_sub, turn_sub]; simp only [Spread, add, sub] at *; omega)
-    (e _ _ h1 h2) (e _ _ h1 h3)
-  subst this; simp only [add, Prod.mk.injEq] at *; omega
+  have : o = o' := by
+    obtain ⟨a, b, c⟩ := o; obtain ⟨a', b', c'⟩ := o'
+    cases a <;> cases b <;> cases c <;> cases a' <;> cases b' <;> cases c' <;>
+      simp only [turn, add, Prod.ext_iff, Spread, ↓reduceIte, Bool.false_eq_true] at * <;> first | rfl | omega
+  subst this; simp only [add, Prod.ext_iff] at *; omega
 
 /-- The corners: lights with two different neighbours. -/
 def corners (G : Graph) : List Nat := (dedup (ids G)).filter fun v => (dedup (nbrs G v)).length = 2
@@ -195,17 +176,6 @@ def answer2 (G : Graph) (A1 A2 A3 : Int × Int) (t : Nat) : Int × Int :=
   let p := place (fun v => R.findIdx (v ∈ ·)) (fun v => R2.findIdx (v ∈ ·)) c2
   let o := orient A1 A2 A3 p; add (sub A1 (turn o (p 1))) (turn o (p t))
 
-theorem place_eq {x y k : Int} {P P2 q : Int × Int} (hk : 2 ≤ k) (hP : Corner x y k P) (hP2 : Corner x y k P2)
-    (hd : (dist P2 P : Int) = k - 1) (hq : InSq x y k q) :
-    q = add P (turn (decide (P2.1 = P.1), decide (P.1 ≠ x), decide (P.2 ≠ y))
-      (((dist q P : Int) - dist q P2 + dist P2 P) / 2, ((dist q P : Int) + dist q P2 - dist P2 P) / 2)) := by
-  rcases P with ⟨a, b⟩; rcases P2 with ⟨c, d⟩; rcases q with ⟨e, f⟩
-  simp only [Corner, InSq, dist] at *
-  generalize hb1 : decide (c = a) = b1; generalize hb2 : decide (a ≠ x) = b2; generalize hb3 : decide (b ≠ y) = b3
-  rcases hP with ⟨h1 | h1, h2 | h2⟩ <;> rcases hP2 with ⟨h3 | h3, h4 | h4⟩ <;>
-  cases b1 <;> cases b2 <;> cases b3 <;> simp only [decide_eq_true_eq, decide_eq_false_iff_not, ne_eq, Classical.not_not] at hb1 hb2 hb3 <;>
-    first | (exfalso; omega) | (simp only [turn, add, ite_true, ite_false, Bool.false_eq_true, Prod.mk.injEq]; omega)
-
 /-- The two corners the search picks: next to each other, `k - 1` apart. -/
 theorem frame {G x y k pos} (hP : Placed G x y k pos) (hk : 2 ≤ k) : ∃ c c2, (corners G).headD 0 = c ∧ pick2 G c = c2 ∧
     c ∈ ids G ∧ c2 ∈ ids G ∧ Corner x y k (pos c) ∧ Corner x y k (pos c2) ∧ (dist (pos c2) (pos c) : Int) = k - 1 := by
@@ -234,14 +204,6 @@ theorem frame {G x y k pos} (hP : Placed G x y k pos) (hk : 2 ≤ k) : ∃ c c2,
     have hne' : pos c2 ≠ pos c := fun e => hne (hP.2.1 _ hc2i _ hci e)
     refine ⟨hc2i, hcC, hc2C, ?_⟩; simp only [dist, Corner, ne_eq, Prod.ext_iff, Option.getD_some] at hne' hlt hcC hc2C hwC ⊢; omega
 
-/-- For odd `k`, the middle of the square is the one point `k - 1` steps from two neighbouring corners. -/
-theorem mid_iff {x y k : Int} {P P2 q : Int × Int} (hk : k % 2 = 1) (hP : Corner x y k P) (hP2 : Corner x y k P2)
-    (hd : (dist P2 P : Int) = k - 1) (hq : InSq x y k q) :
-    dist q P = dist P2 P ∧ dist q P2 = dist P2 P ↔ q = (x + k / 2, y + k / 2) := by
-  rcases P with ⟨a, b⟩; rcases P2 with ⟨c, d⟩; rcases q with ⟨e, f⟩
-  simp only [Corner, InSq, dist, Prod.mk.injEq] at *
-  rcases hP with ⟨h1 | h1, h2 | h2⟩ <;> rcases hP2 with ⟨h3 | h3, h4 | h4⟩ <;> omega
-
 /-- Part 1: the light `k - 1` steps from both picked corners (else the first light: then there is only one). -/
 def mid (G : Graph) : Nat :=
   let c := (corners G).headD 0; let c2 := pick2 G c; let R := ringsFrom G c; let R2 := ringsFrom G c2
@@ -260,37 +222,42 @@ def solve1 (G : Graph) : {m // ∀ m', IsMiddle G m' → m' = m} :=
     obtain ⟨c, c2, hc, hpick, hci, hc2i, hcC, hc2C, hd2⟩ := frame hP (by omega)
     have key : ∀ v ∈ ids G, ((ringsFrom G c).findIdx (v ∈ ·) = (ringsFrom G c).findIdx (c2 ∈ ·) ∧
         (ringsFrom G c2).findIdx (v ∈ ·) = (ringsFrom G c).findIdx (c2 ∈ ·) ↔ pos v = (x + k / 2, y + k / 2)) := fun v hv => by
-      rw [ringsFrom_spec hP hci hv, ringsFrom_spec hP hc2i hv, ringsFrom_spec hP hci hc2i]; exact mid_iff hk hcC hc2C hd2 (hP.1 v hv)
+      rw [ringsFrom_spec hP hci hv, ringsFrom_spec hP hc2i hv, ringsFrom_spec hP hci hc2i]; have := hP.1 v hv
+      revert hcC hc2C hd2 this; rcases pos c with ⟨a, b⟩; rcases pos c2 with ⟨c, d⟩; rcases pos v with ⟨e, f⟩
+      simp only [Corner, InSq, dist, Prod.mk.injEq]; rintro ⟨h1 | h1, h2 | h2⟩ ⟨h3 | h3, h4 | h4⟩ hd hq <;> omega
     subst hc hpick; dsimp only [mid]; cases hv : List.find? _ (ids G)
     · exact absurd ((key m hm).2 hpos) (by simpa using List.find?_eq_none.1 hv m hm)
     · have := List.find?_some hv; simp only [Bool.and_eq_true, decide_eq_true_eq] at this
       exact hP.2.1 _ hm _ (List.mem_of_find?_eq_some hv) (hpos.trans ((key _ (List.mem_of_find?_eq_some hv)).1 this).symm)⟩
 
-theorem answer2_eq {G A1 A2 A3 t a} (hs : Spread A1 A2 A3) (h : IsAt G A1 A2 A3 t a) : a = answer2 G A1 A2 A3 t := by
-  obtain ⟨ht, h1, h2, h3, x, y, k, pos, hP, e1, e2, e3, rfl⟩ := h
-  have hk : 2 ≤ k := Int.not_lt.1 fun hk => absurd (hP.2.1 1 h1 2 h2 (by
-    have := hP.1 1 h1; have := hP.1 2 h2; simp only [InSq] at *; ext <;> omega)) (by decide)
-  obtain ⟨c, c2, hc, hpick, hci, hc2i, hcC, hc2C, hd2⟩ := frame hP hk
-  -- every light sits where `place` says, turned and shifted
-  simp only [answer2, hc, hpick]
-  generalize hp : place (fun v => (ringsFrom G c).findIdx (v ∈ ·)) (fun v => (ringsFrom G c2).findIdx (v ∈ ·)) c2 = p
-  let u := (decide ((pos c2).1 = (pos c).1), decide ((pos c).1 ≠ x), decide ((pos c).2 ≠ y))
-  have hp : ∀ v ∈ ids G, pos v = add (pos c) (turn u (p v)) := fun v hv => by
-    rw [← hp]; simp only [place, ringsFrom_spec hP hci hv, ringsFrom_spec hP hc2i hv, ringsFrom_spec hP hci hc2i]
-    exact place_eq hk hcC hc2C hd2 (hP.1 v hv)
-  have h1' : sub A1 (turn u (p 1)) = pos c := by rw [← e1, hp 1 h1]; simp [add, sub]
-  -- the search finds a turn, and every fitting turn gives the same answer
-  unfold orient; cases hf : List.find? _ turns
-  · refine absurd (List.find?_eq_none.1 hf u ?_) (by simp [h1', ← hp 2 h2, ← hp 3 h3, e2, e3])
-    obtain ⟨a, b, c⟩ := u; cases a <;> cases b <;> cases c <;> decide
-  have hok := List.find?_some hf; simp only [Bool.and_eq_true, beq_iff_eq] at hok; rw [Option.getD_some, hp t ht]
-  refine agree (l1 := p 1) (l2 := p 2) (l3 := p 3) _ (by rw [← hp 1 h1, ← hp 2 h2, ← hp 3 h3, e1, e2, e3]; exact hs)
-    (by rw [← hp 1 h1, e1]; simp [add, sub]) (by rw [← hp 2 h2, e2, hok.1]) (by rw [← hp 3 h3, e3, hok.2])
-
 /-- Where light `t` goes, with the proof that it is the only possible place (if the manual describes a grid). -/
 def solve2 (G : Graph) (A1 A2 A3 : Int × Int) (hs : Spread A1 A2 A3) (t : Nat) :
     {a // ∀ a', IsAt G A1 A2 A3 t a' → a' = a} :=
-  ⟨answer2 G A1 A2 A3 t, fun _ h => answer2_eq hs h⟩
+  ⟨answer2 G A1 A2 A3 t, fun a h => by
+    obtain ⟨ht, h1, h2, h3, x, y, k, pos, hP, e1, e2, e3, rfl⟩ := h
+    have hk : 2 ≤ k := Int.not_lt.1 fun hk => absurd (hP.2.1 1 h1 2 h2 (by
+      have := hP.1 1 h1; have := hP.1 2 h2; simp only [InSq] at *; ext <;> omega)) (by decide)
+    obtain ⟨c, c2, hc, hpick, hci, hc2i, hcC, hc2C, hd2⟩ := frame hP hk
+    -- every light sits where `place` says, turned and shifted
+    simp only [answer2, hc, hpick]
+    generalize hp : place (fun v => (ringsFrom G c).findIdx (v ∈ ·)) (fun v => (ringsFrom G c2).findIdx (v ∈ ·)) c2 = p
+    let u := (decide ((pos c2).1 = (pos c).1), decide ((pos c).1 ≠ x), decide ((pos c).2 ≠ y))
+    have hp : ∀ v ∈ ids G, pos v = add (pos c) (turn u (p v)) := fun v hv => by
+      rw [← hp]; simp only [u, place, ringsFrom_spec hP hci hv, ringsFrom_spec hP hc2i hv, ringsFrom_spec hP hci hc2i]
+      have := hP.1 v hv; revert hcC hc2C hd2 this; rcases pos c with ⟨a, b⟩; rcases pos c2 with ⟨c, d⟩; rcases pos v with ⟨e, f⟩
+      simp only [Corner, InSq, dist]; intro hP hP2 hq hd
+      generalize hb1 : decide (c = a) = b1; generalize hb2 : decide (a ≠ x) = b2; generalize hb3 : decide (b ≠ y) = b3
+      rcases hP with ⟨h1 | h1, h2 | h2⟩ <;> rcases hP2 with ⟨h3 | h3, h4 | h4⟩ <;>
+      cases b1 <;> cases b2 <;> cases b3 <;> simp only [decide_eq_true_eq, decide_eq_false_iff_not, ne_eq, Classical.not_not] at hb1 hb2 hb3 <;>
+        first | (exfalso; omega) | (simp only [turn, add, ite_true, ite_false, Bool.false_eq_true, Prod.mk.injEq]; omega)
+    have h1' : sub A1 (turn u (p 1)) = pos c := by rw [← e1, hp 1 h1]; simp [add, sub]
+    -- the search finds a turn, and every fitting turn gives the same answer
+    unfold orient; cases hf : List.find? _ turns
+    · refine absurd (List.find?_eq_none.1 hf u ?_) (by simp [h1', ← hp 2 h2, ← hp 3 h3, e2, e3])
+      obtain ⟨a, b, c⟩ := u; cases a <;> cases b <;> cases c <;> decide
+    have hok := List.find?_some hf; simp only [Bool.and_eq_true, beq_iff_eq] at hok; rw [Option.getD_some, hp t ht]
+    refine agree (l1 := p 1) (l2 := p 2) (l3 := p 3) _ (by rw [← hp 1 h1, ← hp 2 h2, ← hp 3 h3, e1, e2, e3]; exact hs)
+      (by rw [← hp 1 h1, e1]; simp [add, sub]) (by rw [← hp 2 h2, e2, hok.1]) (by rw [← hp 3 h3, e3, hok.2])⟩
 
 def ex := parse "7-8\n6-9,8\n1-4,6\n5-7,6,2\n9-2,4\n3-1\n8-3"
 #guard (solve1 ex).val == 6

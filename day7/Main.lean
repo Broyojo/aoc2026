@@ -66,32 +66,18 @@ theorem ev_congr : ∀ (e : Lin) g g', (∀ q ∈ e, coef e q.1 = 0 ∨ g q.1 = 
     · obtain ⟨hq, hne⟩ := List.mem_filter.1 hq; rw [coef_filter (by simpa using hne)]; exact h q hq
 termination_by e => e.length decreasing_by simp; grind
 
-/-- `e` with each name once and no zero coefficients (keeps rows short). -/
-def norm : Lin → Lin
-  | [] => []
-  | p :: e => let r := norm (e.filter fun q => q.1 ≠ p.1)
-    if coef (p :: e) p.1 = 0 then r else (p.1, coef (p :: e) p.1) :: r
-termination_by e => e.length decreasing_by all_goals simp; grind
-
-theorem ev_norm : ∀ e g, ev (norm e) g = ev e g
-  | [], _ => by simp [norm, ev]
-  | p :: e, g => by
-    have ih := ev_norm (e.filter fun q => q.1 ≠ p.1) g
-    rw [norm, ev_split (p :: e) p.1 g]; split <;> simp_all [ev]
-termination_by e => e.length decreasing_by simp; grind
-
 /-- Subtract the right multiple of `r1` (whose `v`-coefficient is 1) to clear `v` from `r`. -/
 def sub (v : String) (r1 r : Lin × Rat) : Lin × Rat :=
-  if coef r.1 v = 0 then r else (norm (r.1 ++ scale (-coef r.1 v) r1.1), r.2 - coef r.1 v * r1.2)
+  if coef r.1 v = 0 then r else ((r.1 ++ scale (-coef r.1 v) r1.1).filter fun q => q.1 ≠ v, r.2 - coef r.1 v * r1.2)
 
-theorem ev_sub (v r1 r g) : ev (sub v r1 r).1 g = ev r.1 g - coef r.1 v * ev r1.1 g ∧
+theorem ev_sub {v r1} (h : coef r1.1 v = 1) (r g) : ev (sub v r1 r).1 g = ev r.1 g - coef r.1 v * ev r1.1 g ∧
     (sub v r1 r).2 = r.2 - coef r.1 v * r1.2 := by
-  unfold sub; split <;> simp_all [ev_norm, ev_append, ev_scale] <;> grind
+  have := ev_split (r.1 ++ scale (-coef r.1 v) r1.1) v g; unfold sub; split <;> simp only [coef, ev_append, ev_scale] at * <;> grind
 
-theorem coef_sub (v r1 r u) : coef (sub v r1 r).1 u = coef r.1 u - coef r.1 v * coef r1.1 u := (ev_sub ..).1
+theorem coef_sub {v r1} (h : coef r1.1 v = 1) (r u) : coef (sub v r1 r).1 u = coef r.1 u - coef r.1 v * coef r1.1 u := (ev_sub h ..).1
 
-theorem holds_sub {g v r1 r} (h1 : Holds g r1) : Holds g (sub v r1 r) ↔ Holds g r := by
-  have := ev_sub v r1 r g; simp only [Holds] at *; rw [this.1, this.2, h1]; grind
+theorem holds_sub {g v r1 r} (h : coef r1.1 v = 1) (h1 : Holds g r1) : Holds g (sub v r1 r) ↔ Holds g r := by
+  have := ev_sub h r g; simp only [Holds] at *; rw [this.1, this.2, h1]; grind
 
 /-! Gauss–Jordan elimination. A definition `(v, r)` has coefficient 1 at its own `v` and 0 at
 every other definition's. -/
@@ -107,7 +93,7 @@ def elim : List (Lin × Rat) → List Def → Option (List Def)
   | [], D => some D
   | (e, c) :: S, D => match (e.map (·.1)).find? (coef e · ≠ 0) with
     | none => if c = 0 then elim S D else none
-    | some v => let r1 := (norm (scale (coef e v)⁻¹ e), c / coef e v)
+    | some v => let r1 := (scale (coef e v)⁻¹ e, c / coef e v)
       elim (S.map (sub v r1)) ((v, r1) :: D.map fun d => (d.1, sub v r1 d.2))
 termination_by S => S.length
 
@@ -122,21 +108,21 @@ theorem elim_spec : ∀ S D, Good D → (∀ r ∈ S, ∀ d ∈ D, coef r.1 d.1 
       · refine ⟨ih.1, fun g => ?_⟩; rw [← ih.2]; simp [AllHold, Holds, *]
       · simp [AllHold, Holds, h0]; grind
     · rename_i v hf; have hv : coef e v ≠ 0 := by simpa using List.find?_some hf
-      generalize hr1 : (norm (scale (coef e v)⁻¹ e), c / coef e v) = r1
-      have ev1 : ∀ g, ev r1.1 g = (coef e v)⁻¹ * ev e g := fun g => by rw [← hr1]; simp [ev_norm, ev_scale]
+      generalize hr1 : (scale (coef e v)⁻¹ e, c / coef e v) = r1
+      have ev1 : ∀ g, ev r1.1 g = (coef e v)⁻¹ * ev e g := fun g => by rw [← hr1]; simp [ev_scale]
       have c1v : coef r1.1 v = 1 := by rw [coef, ev1, ← coef]; grind
       have c1D : ∀ d ∈ D, coef r1.1 d.1 = 0 := fun d hd => by rw [coef, ev1, ← coef, hC (e, c) (by simp) d hd]; simp
       have hold1 : ∀ g, Holds g (e, c) ↔ Holds g r1 := fun g => by
-        simp only [Holds, ← hr1, ev_norm, ev_scale]; constructor <;> intro h <;> grind
+        simp only [Holds, ← hr1, ev_scale]; constructor <;> intro h <;> grind
       have ih := elim_spec (S.map (sub v r1)) ((v, r1) :: D.map fun d => (d.1, sub v r1 d.2)) ⟨?_, ?_⟩ ?_
       · refine ⟨ih.1, fun g => ?_⟩; rw [← ih.2]
         simp only [AllHold, DefsHold, List.forall_mem_cons, List.forall_mem_map, hold1]
-        by_cases h1 : Holds g r1 <;> simp [holds_sub, h1]
+        by_cases h1 : Holds g r1 <;> simp [holds_sub c1v, h1]
       · simp [Function.comp_def, hG.1]; grind
       · simp only [List.mem_cons, List.mem_map]
-        rintro d (rfl | ⟨d, hd, rfl⟩) d' (rfl | ⟨d', hd', rfl⟩) <;> simp only [coef_sub, c1v] <;> have := hG.2 <;> grind
+        rintro d (rfl | ⟨d, hd, rfl⟩) d' (rfl | ⟨d', hd', rfl⟩) <;> simp only [coef_sub c1v, c1v] <;> have := hG.2 <;> grind
       · simp only [List.mem_map, List.mem_cons]
-        rintro _ ⟨r, hr, rfl⟩ d (rfl | ⟨d, hd, rfl⟩) <;> simp only [coef_sub, c1v] <;> grind
+        rintro _ ⟨r, hr, rfl⟩ d (rfl | ⟨d, hd, rfl⟩) <;> simp only [coef_sub c1v, c1v] <;> grind
 termination_by S => S.length
 
 /-- A solution: set the free names from `b`, then each defined name so its definition holds. -/

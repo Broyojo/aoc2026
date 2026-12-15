@@ -23,23 +23,19 @@ theorem consistent_of_prints {w s} (h : Prints w s) : Consistent s w.size := fun
 
 /-- Instruction `r`: the first known colour at positions `r, r + p, r + 2p, …`. -/
 def cand (s : Array Char) (p : Nat) : Array Char := Array.ofFn fun (r : Fin p) =>
-  (((List.range' r (s.size / p + 1) p).map (s.getD · '?')).find? (· ≠ '?')).getD '?'
+  (((List.range' r (s.size / p + 1) p).find? (s.getD · '?' ≠ '?')).map (s.getD · '?')).getD '?'
 
 theorem prints_cand {s p} (hp : 0 < p) (hc : Consistent s p) : Prints (cand s p) s := by
   refine ⟨by simp [cand]; omega, fun i hi => ?_⟩
   refine Decidable.or_iff_not_imp_left.2 fun hq => ?_
-  have hm : s.getD i '?' ∈ (List.range' (i % p) (s.size / p + 1) p).map (s.getD · '?') :=
-    List.mem_map.2 ⟨i, List.mem_range'.2 ⟨i / p, by
-      have := Nat.div_le_div_right (c := p) (Nat.le_of_lt hi); omega, (Nat.mod_add_div i p).symm⟩, rfl⟩
-  simp only [cand, Array.size_ofFn, Array.getD, Nat.mod_lt _ hp, dite_true, Array.getInternal_eq_getElem,
-    Array.getElem_ofFn]
-  generalize hF : List.find? _ _ = F
-  cases F with
-  | none => exact absurd (List.find?_eq_none.1 hF _ hm) (by simpa using hq)
+  have hm : i ∈ List.range' (i % p) (s.size / p + 1) p :=
+    List.mem_range'.2 ⟨i / p, by have := Nat.div_le_div_right (c := p) (Nat.le_of_lt hi); omega, (Nat.mod_add_div i p).symm⟩
+  simp only [cand, Array.getD, Array.size_ofFn, Nat.mod_lt _ hp, dite_true, Array.getInternal_eq_getElem, Array.getElem_ofFn]
+  cases hF : (List.range' (i % p) (s.size / p + 1) p).find? (s.getD · '?' ≠ '?') with
+  | none => have := List.find?_eq_none.1 hF _ hm; simp_all [Array.getD]
   | some y =>
     have hy := List.find?_some hF
-    obtain ⟨j, hj, rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some hF)
-    obtain ⟨m, -, rfl⟩ := List.mem_range'.1 hj
+    obtain ⟨m, -, rfl⟩ := List.mem_range'.1 (List.mem_of_find?_eq_some hF)
     have := hc i hi (i % p + p * m)
     by_cases hjs : i % p + p * m < s.size <;> simp_all [Nat.add_mul_mod_self_left]
 
